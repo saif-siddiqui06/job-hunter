@@ -138,3 +138,23 @@ def test_crm_stage_notes_and_followup_date(client):
     assert updated["stage"] == "interview"
     assert updated["follow_up_at"] == "2026-12-30"
     assert updated["notes"] == "Round 1 booked"
+
+
+def test_queue_for_morning_and_clear_on_update(client):
+    created = client.post(
+        "/api/log-activity",
+        json={"recipient": "rec@acme.com", "subject": "Morning App", "body": "Hi there", "status": "queued", "scheduled_for": "2026-12-23T09:30"},
+        headers=APP_HEADERS,
+    )
+    assert created.status_code == 200
+    rec = created.get_json()["activity"]
+    assert rec["status"] == "queued" and rec["scheduled_for"] == "2026-12-23T09:30"
+
+    patched = client.patch(
+        f"/api/update-activity/{rec['id']}",
+        json={"status": "draft", "scheduled_for": ""},
+        headers=APP_HEADERS,
+    )
+    assert patched.status_code == 200
+    updated = history.get_activity(rec["id"])
+    assert updated["status"] == "draft" and updated["scheduled_for"] is None

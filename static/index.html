@@ -147,6 +147,17 @@
                 <a class="btn btn-primary" href="#history">Review due →</a>
             </div>
 
+            <div class="card queue-banner" id="homeQueueCard" hidden>
+                <div class="followup-alert-icon queue-icon" aria-hidden="true">
+                    <svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+                </div>
+                <div class="followup-alert-copy">
+                    <strong id="homeQueueTitle">Emails queued for morning send</strong>
+                    <span id="homeQueueSub">Best recruiter open window: weekdays 9:30–10:30 AM.</span>
+                </div>
+                <a class="btn btn-quiet" href="#history">Open queue →</a>
+            </div>
+
             <div class="card chart-card" aria-labelledby="homeChartTitle">
                 <div class="card-head">
                     <h2 id="homeChartTitle">7-day outreach activity</h2>
@@ -544,6 +555,7 @@
                             </button>
                         </div>
                         <div class="mail-more">
+                            <button type="button" class="link-btn" id="queueDraftBtn" title="Queue for next weekday morning (9:30 AM)">🕒 Queue for morning</button>
                             <button type="button" class="link-btn" id="followUpBtn">Follow-up sequence</button>
                             <button type="button" class="link-btn" id="saveTemplateBtn">★ Save template</button>
                             <button type="button" class="link-btn" id="useInBatchBtn">Use in bulk send</button>
@@ -576,6 +588,7 @@
             <div class="toolbar">
                 <div class="segmented" role="radiogroup" aria-label="Filter by status" id="historyFilter">
                     <label><input type="radio" name="historyFilter" value="all" checked /><span>All</span></label>
+                    <label><input type="radio" name="historyFilter" value="queued" /><span>Queued</span></label>
                     <label><input type="radio" name="historyFilter" value="due" /><span>Due</span></label>
                     <label><input type="radio" name="historyFilter" value="draft" /><span>Drafts</span></label>
                     <label><input type="radio" name="historyFilter" value="sent" /><span>Sent</span></label>
@@ -592,6 +605,17 @@
                         <input type="search" id="historySearch" placeholder="Search recipient, company, subject" />
                     </label>
                 </div>
+            </div>
+
+            <div class="card queue-banner history-queue-banner" id="historyQueueBanner" hidden>
+                <div class="followup-alert-icon queue-icon" aria-hidden="true">
+                    <svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+                </div>
+                <div class="followup-alert-copy">
+                    <strong id="historyQueueTitle">Morning send queue</strong>
+                    <span id="historyQueueSub">Ready to launch during the best recruiter open window.</span>
+                </div>
+                <button type="button" class="btn btn-primary" id="sendQueuedBtn">Send queued now</button>
             </div>
 
             <div class="card history-card" id="historyListWrap">

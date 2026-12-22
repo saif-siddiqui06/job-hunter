@@ -196,6 +196,18 @@ function renderHomeHistory(records) {
             $("homeFollowupTitle").textContent = `${dueCount} follow-up${dueCount === 1 ? "" : "s"} due today`;
         }
     }
+    const queued = records.filter((r) => statusOf(r) === "queued");
+    const qCard = $("homeQueueCard");
+    if (qCard) {
+        qCard.hidden = queued.length === 0;
+        if (queued.length && $("homeQueueTitle")) {
+            const firstSlot = queued.map((q) => q.scheduled_for).filter(Boolean).sort()[0];
+            $("homeQueueTitle").textContent = `${queued.length} email${queued.length === 1 ? "" : "s"} queued for morning send`;
+            $("homeQueueSub").textContent = firstSlot
+                ? `Next slot: ${firstSlot.replace("T", " ")} (weekdays 9:30–10:30 AM open best).`
+                : "Best recruiter open window: weekdays 9:30–10:30 AM.";
+        }
+    }
     renderHomeChart(records);
 
     const recent = records.slice(0, 4);

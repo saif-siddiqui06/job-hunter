@@ -297,7 +297,13 @@ def log_activity_api():
     if not history.STATUS_PATTERN.match(status):
         return jsonify({"success": False, "error": "Unknown status."}), 400
 
-    record = history.add_activity(recipient=recipient[:254], subject=subject[:200], body=body[:20000], status=status)
+    record = history.add_activity(
+        recipient=recipient[:254],
+        subject=subject[:200],
+        body=body[:20000],
+        status=status,
+        scheduled_for=(payload.get("scheduled_for") or "").strip()[:32] or None,
+    )
     return jsonify({"success": True, "activity": history.public_record(record), "activities": history.public_list()})
 
 @app.route("/api/list-activities", methods=["GET"])
@@ -347,6 +353,15 @@ def update_activity_api(activity_id):
             changes["follow_up_at"] = fu.strip()
         else:
             return jsonify({"success": False, "error": "Invalid follow-up date."}), 400
+
+    if "scheduled_for" in data:
+        sf = data["scheduled_for"]
+        if sf is None or sf == "":
+            changes["scheduled_for"] = None
+        elif isinstance(sf, str) and len(sf) <= 32:
+            changes["scheduled_for"] = sf.strip()
+        else:
+            return jsonify({"success": False, "error": "Invalid schedule time."}), 400
 
     if "notes" in data:
         notes = data["notes"]

@@ -82,7 +82,7 @@ function setStatusPill(status) {
     pill.hidden = !status;
     if (!status) return;
     pill.className = `pill ${status}`;
-    pill.textContent = { draft: "Draft", sent: "Sent", failed: "Not sent" }[status] || status;
+    pill.textContent = { draft: "Draft", queued: "Queued", sent: "Sent", failed: "Not sent" }[status] || status;
 }
 
 function renderFrom() {
@@ -280,6 +280,63 @@ async function saveDraft() {
     }
 }
 
+function nextBestSendSlot() {
+    const slot = new Date();
+    const isWeekday = (d) => d.getDay() !== 0 && d.getDay() !== 6;
+    if (!isWeekday(slot) || slot.getHours() > 9 || (slot.getHours() === 9 && slot.getMinutes() >= 30)) {
+        slot.setDate(slot.getDate() + 1);
+    }
+    while (!isWeekday(slot)) slot.setDate(slot.getDate() + 1);
+    slot.setHours(9, 30, 0, 0);
+    return slot;
+}
+
+async function queueForMorning() {
+    const payload = {
+        recipient: $("mailTo").value.trim(),
+        subject: $("mailSubject").value.trim(),
+        body: $("mailBody").value.trim(),
+        attachResume: $("attachResume").checked,
+    };
+    if (!payload.recipient || !EMAIL_RE.test(payload.recipient)) {
+        showNotice(notice(), "error", "Add a valid recipient email before queueing.");
+        $("mailTo").focus();
+        return;
+    }
+    if (!payload.subject || !payload.body) {
+        showNotice(notice(), "error", "Add a subject and message before queueing.");
+        return;
+    }
+    const slot = nextBestSendSlot();
+    const isoLocal = `${slot.getFullYear()}-${String(slot.getMonth() + 1).padStart(2, "0")}-${String(slot.getDate()).padStart(2, "0")}T09:30`;
+    const label = slot.toLocaleString([], { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+    const button = $("queueDraftBtn");
+    setBusy(button, true, "Queueing…");
+    try {
+        if (state.historyId) {
+            await api(`/api/update-activity/${encodeURIComponent(state.historyId)}`, {
+                method: "PATCH",
+                json: { ...payload, status: "queued", scheduled_for: isoLocal },
+            });
+        } else {
+            const data = await api("/api/log-activity", {
+                method: "POST",
+                json: { ...payload, status: "queued", scheduled_for: isoLocal },
+            });
+            state.historyId = data.activity.id;
+        }
+        state.edited = false;
+        setStatusPill("queued");
+        toast("success", `Queued for morning send (${label}).`);
+        showNotice(notice(), "info", `Queued for ${label}. Find it anytime under History → Queued.`);
+        loadHistory();
+    } catch (error) {
+        showNotice(notice(), "error", error.message);
+    } finally {
+        setBusy(button, false);
+    }
+}
+
 async function copyEmail() {
     const text = `Subject: ${$("mailSubject").value.trim()}\n\n${$("mailBody").value.trim()}`;
     try {
@@ -396,6 +453,7 @@ export function initComposer(sharedState, sharedHooks) {
             if (!state.sending && !state.sent) send();
         }
     });
+    if ($("queueDraftBtn")) $("queueDraftBtn").addEventListener("click", queueForMorning);
     $("saveDraftBtn").addEventListener("click", saveDraft);
     $("copyBtn").addEventListener("click", copyEmail);
     $("regenerateBtn").addEventListener("click", () => hooks.generate({ regenerate: true }));

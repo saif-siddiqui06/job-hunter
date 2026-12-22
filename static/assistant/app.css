@@ -1690,3 +1690,20 @@ input.needs-attention, textarea.needs-attention {
 @media (max-width: 640px) {
     .btn-kbd { display: none; }
 }
+
+/* Morning Send Queue */
+.queue-banner {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 15px 20px;
+    margin-bottom: 16px;
+    border-color: var(--info-border);
+    background: linear-gradient(135deg, var(--info-soft), var(--surface));
+    animation: card-pop 0.3s ease-out;
+}
+.queue-icon { background: linear-gradient(135deg, #2563eb, #6366f1); }
+.pill.queued { background: var(--info-soft); color: var(--info); border: 1px solid var(--info-border); }
+@media (max-width: 720px) {
+    .queue-banner { flex-direction: column; align-items: flex-start; }
+}

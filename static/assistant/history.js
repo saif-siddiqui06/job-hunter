@@ -1,8 +1,8 @@
 // History view + Kanban Tracker Board + Follow-up due filter + CRM details.
-import { $, api, confirmDialog, el, formatTime, timeAgo, toast } from "./util.js";
+import { $, api, confirmDialog, el, formatTime, newRequestKey, setBusy, timeAgo, toast } from "./util.js";
 
 const SOURCE_LABELS = { screenshot: "From a screenshot", clipboard: "From pasted text" };
-const STATUS_LABELS = { draft: "Draft", sent: "Sent", failed: "Not sent", sending: "Sending", "follow-up": "Follow-up" };
+const STATUS_LABELS = { draft: "Draft", queued: "Queued", sent: "Sent", failed: "Not sent", sending: "Sending", "follow-up": "Follow-up" };
 const STAGES = [
     { id: "applied", label: "Applied" },
     { id: "replied", label: "Replied" },
@@ -11,7 +11,7 @@ const STAGES = [
     { id: "rejected", label: "Rejected" },
 ];
 const STAGE_LABELS = Object.fromEntries(STAGES.map((s) => [s.id, s.label]));
-const REOPENABLE = new Set(["draft", "failed", "follow-up"]);
+const REOPENABLE = new Set(["draft", "queued", "failed", "follow-up"]);
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 
 let records = [];
@@ -36,23 +36,77 @@ function renderStats() {
     const count = (status) => records.filter((record) => statusOf(record) === status).length;
     const weekAgo = Date.now() - WEEK_MS;
     const dueCount = records.filter(isFollowUpDue).length;
+    const queued = records.filter((r) => statusOf(r) === "queued");
     $("statSent").textContent = count("sent");
-    $("statDraft").textContent = count("draft") + count("follow-up");
+    $("statDraft").textContent = count("draft") + count("follow-up") + queued.length;
     $("statFailed").textContent = count("failed");
     $("statWeek").textContent = records.filter((r) => statusOf(r) === "sent" && new Date(r.sent_at || r.updated_at).getTime() > weekAgo).length;
-    const open = dueCount || records.filter((record) => REOPENABLE.has(statusOf(record))).length;
+
+    const qBanner = $("historyQueueBanner");
+    if (qBanner) {
+        qBanner.hidden = queued.length === 0;
+        if (queued.length) {
+            const firstSlot = queued.map((q) => q.scheduled_for).filter(Boolean).sort()[0];
+            $("historyQueueTitle").textContent = `${queued.length} email${queued.length === 1 ? "" : "s"} queued for morning send`;
+            $("historyQueueSub").textContent = firstSlot
+                ? `Next target slot: ${firstSlot.replace("T", " ")} (best recruiter open window: weekdays 9:30–10:30 AM).`
+                : "Ready to send during weekday morning hours.";
+        }
+    }
+
+    const open = dueCount || queued.length || records.filter((record) => REOPENABLE.has(statusOf(record))).length;
     const badge = $("navHistoryCount");
     badge.hidden = open === 0;
     badge.textContent = open;
-    badge.title = dueCount ? `${dueCount} follow-up${dueCount === 1 ? "" : "s"} due` : `${open} unsent`;
+    badge.title = dueCount ? `${dueCount} follow-up${dueCount === 1 ? "" : "s"} due` : (queued.length ? `${queued.length} queued` : `${open} unsent`);
+}
+
+async function sendAllQueued() {
+    const queued = records.filter((r) => statusOf(r) === "queued");
+    if (!queued.length) return;
+    const confirmed = await confirmDialog({
+        title: `Send ${queued.length} queued email${queued.length === 1 ? "" : "s"}?`,
+        message: "Each queued email will be sent from your connected Gmail account right now.",
+        confirmLabel: "Send all now",
+    });
+    if (!confirmed) return;
+    const btn = $("sendQueuedBtn");
+    setBusy(btn, true, "Sending…");
+    let sent = 0;
+    let failed = 0;
+    for (const item of queued) {
+        try {
+            await api("/api/email-assistant/send", {
+                method: "POST",
+                headers: { "Idempotency-Key": newRequestKey() },
+                json: {
+                    to: item.recipient,
+                    subject: item.subject,
+                    body: item.body,
+                    attachResume: Boolean(item.attach_resume),
+                    historyId: item.id,
+                    companyName: item.company || "",
+                    jobTitle: item.role || "",
+                    sourceType: item.source_type || "clipboard",
+                },
+            });
+            sent++;
+        } catch {
+            failed++;
+        }
+    }
+    setBusy(btn, false);
+    await loadHistory();
+    toast(failed ? "info" : "success", `Queue sent: ${sent} sent${failed ? `, ${failed} failed` : ""}.`);
 }
 
 function matches(record) {
     const filter = document.querySelector('input[name="historyFilter"]:checked').value;
     const status = statusOf(record);
     if (filter === "due" && !isFollowUpDue(record)) return false;
+    if (filter === "queued" && status !== "queued") return false;
     if (filter === "draft" && !(status === "draft" || status === "follow-up")) return false;
-    if (filter !== "all" && filter !== "draft" && filter !== "due" && status !== filter) return false;
+    if (filter !== "all" && filter !== "draft" && filter !== "due" && filter !== "queued" && status !== filter) return false;
     const query = $("historySearch").value.trim().toLowerCase();
     if (!query) return true;
     return [record.recipient, record.company, record.role, record.subject, record.notes, record.stage]
@@ -73,6 +127,9 @@ function renderRow(record) {
         : record.generation_mode === "template"
             ? el("span", { className: "tag warn", text: "Template" })
             : null;
+    const scheduledTag = status === "queued" && record.scheduled_for
+        ? el("span", { className: "tag ai-tag", text: record.scheduled_for.replace("T", " ") })
+        : null;
     return el(
         "button",
         { type: "button", className: "history-row", onClick: () => openDetail(record), "aria-label": `${STATUS_LABELS[status] || status}: ${record.subject || "no subject"}` },
@@ -81,7 +138,7 @@ function renderRow(record) {
         el(
             "span",
             { className: "history-side" },
-            el("span", { className: "history-pills" }, dueTag, stageTag, modeTag, el("span", { className: `pill ${status}`, text: STATUS_LABELS[status] || status })),
+            el("span", { className: "history-pills" }, scheduledTag, dueTag, stageTag, modeTag, el("span", { className: `pill ${status}`, text: STATUS_LABELS[status] || status })),
             when ? el("time", { datetime: when, title: formatTime(when), text: timeAgo(when) }) : null,
         ),
     );
@@ -241,6 +298,7 @@ export async function loadHistory() {
 
 export function initHistory(sharedHooks) {
     hooks = { ...hooks, ...sharedHooks };
+    if ($("sendQueuedBtn")) $("sendQueuedBtn").addEventListener("click", sendAllQueued);
     $("refreshActivityBtn").addEventListener("click", loadHistory);
     $("historySearch").addEventListener("input", render);
     document.querySelectorAll('input[name="historyFilter"]').forEach((radio) => radio.addEventListener("change", render));
