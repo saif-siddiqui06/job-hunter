@@ -1,17 +1,18 @@
-// Apply Rocket: calm workspace shell, sliding nav, Ctrl+K palette, Home quick-start, and 2-step Compose.
+// Apply Rocket: Home dashboard, theme toggle, and 2-step Compose flow (Upload & Extract -> Review & Send).
 import { $, api, confirmDialog, el, hideNotice, newRequestKey, setBusy, showNotice, timeAgo, toast } from "./util.js";
 import { currentView, go, initShell, onViewChange } from "./shell.js";
 import { currentProfile, initProfile, onProfileChange, saveProfileFields } from "./profile.js";
 import { initGmail } from "./gmail.js";
 import { getInput, getPreviewUrl, initInput, resetInput } from "./input.js";
 import { clearReview, collectDetails, detailsProblem, initReview, renderContext, renderSavedDetails } from "./review.js";
-import { getTone, initComposer, resetComposer, setMailState, setRewriting, showDraft } from "./composer.js";
-import { initHistory, isFollowUpDue, loadHistory, onHistoryChange } from "./history.js";
+import { initComposer, resetComposer, setMailState, setRewriting, showDraft, syncToneControls } from "./composer.js";
+import { initHistory, loadHistory, onHistoryChange } from "./history.js";
 import { initBatch } from "./batch.js";
 import { initSetup } from "./setup.js";
 
 const STEPS = ["input", "compose"];
-const STATUS_LABELS = { draft: "Draft", sent: "Sent", failed: "Failed", sending: "Sending", "follow-up": "Follow-up" };
+const PROFILE_WEIGHTS = { fullName: 20, experience: 20, resume: 15, skills: 10, headline: 10, email: 5, phone: 5, linkedinUrl: 10, portfolioUrl: 5 };
+const STATUS_LABELS = { draft: "Draft", sent: "Sent", failed: "Not sent", sending: "Sending", "follow-up": "Follow-up" };
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 
 const state = {
@@ -25,10 +26,7 @@ const state = {
     sending: false,
     hasDraft: false,
     lastDraftMode: null,
-    username: "",
 };
-
-// ---- Theme ----
 
 function applyTheme(theme) {
     const next = theme === "dark" ? "dark" : "light";
@@ -41,101 +39,17 @@ function applyTheme(theme) {
     try {
         localStorage.setItem("applyRocketTheme", next);
     } catch {
-        // ignore private mode errors
+        // ignore storage errors in private mode
     }
 }
 
 function initTheme() {
-    applyTheme(document.documentElement.dataset.theme === "dark" ? "dark" : "light");
+    const current = document.documentElement.dataset.theme === "dark" ? "dark" : "light";
+    applyTheme(current);
     document.querySelectorAll("[data-theme-choice]").forEach((btn) => {
         btn.addEventListener("click", () => applyTheme(btn.dataset.themeChoice));
     });
 }
-
-// ---- Sliding Sidebar Indicator ----
-
-function moveNavIndicator() {
-    const indicator = $("navIndicator");
-    const active = document.querySelector("#mainNav .nav-item.active");
-    if (!indicator || !active || window.innerWidth <= 780) {
-        if (indicator) indicator.style.opacity = "0";
-        return;
-    }
-    indicator.style.opacity = "1";
-    indicator.style.height = `${active.offsetHeight}px`;
-    indicator.style.transform = `translateY(${active.offsetTop}px)`;
-}
-
-// ---- Animated Stat Counter ----
-
-function animateNumber(id, target) {
-    const node = $(id);
-    if (!node) return;
-    const prev = Number(node.dataset.val || node.textContent || 0) || 0;
-    node.dataset.val = String(target);
-    if (prev === target || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
-        node.textContent = String(target);
-        return;
-    }
-    const start = performance.now();
-    const duration = 320;
-    const tick = (now) => {
-        const p = Math.min(1, (now - start) / duration);
-        const eased = 1 - Math.pow(1 - p, 3);
-        node.textContent = String(Math.round(prev + (target - prev) * eased));
-        if (p < 1) requestAnimationFrame(tick);
-    };
-    requestAnimationFrame(tick);
-}
-
-// ---- Greeting ----
-
-function renderGreeting() {
-    if ($("homeDate")) {
-        $("homeDate").textContent = new Date().toLocaleDateString([], { weekday: "long", month: "long", day: "numeric" });
-    }
-    if ($("homeTitle")) {
-        const hour = new Date().getHours();
-        const greet = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
-        $("homeTitle").textContent = state.username ? `${greet}, ${state.username}` : greet;
-    }
-}
-
-// ---- Profile-to-Job Match Score (instant, zero extra API calls) ----
-
-function renderMatchScore(ctx) {
-    const pill = $("matchPill");
-    if (!pill) return;
-    const profile = currentProfile();
-    const skills = (profile && profile.skills) || [];
-    const corpus = `${ctx.extractedText || ""} ${ctx.context || ""} ${(ctx.importantDetails || []).join(" ")} ${ctx.jobTitle || ""}`.toLowerCase();
-    if (!skills.length || !corpus.trim()) {
-        pill.hidden = true;
-        return;
-    }
-    const matched = skills.filter((s) => s.trim().length >= 2 && corpus.includes(s.trim().toLowerCase()));
-    if (!matched.length && skills.length < 3) {
-        pill.hidden = true;
-        return;
-    }
-    const pct = Math.min(100, Math.round((matched.length / Math.min(skills.length, Math.max(matched.length + 2, 4))) * 100));
-    pill.hidden = false;
-    pill.className = `match-pill ${pct >= 70 ? "" : pct >= 40 ? "mid" : "low"}`;
-    pill.textContent = matched.length ? `${pct}% match · ${matched.slice(0, 3).join(", ")}` : "Check skill keywords";
-    pill.title = matched.length ? `Matched from your profile skills: ${matched.join(", ")}` : "None of your profile skills appeared verbatim in the post.";
-}
-
-// ---- Details Drawer ----
-
-function setDetailsOpen(open) {
-    const drawer = $("reviewCard");
-    const btn = $("toggleDetailsBtn");
-    if (!drawer || !btn) return;
-    drawer.hidden = !open;
-    btn.setAttribute("aria-expanded", String(open));
-}
-
-// ---- Stepper ----
 
 function updateStepper() {
     document.querySelectorAll(".stepper li").forEach((item) => {
@@ -151,20 +65,10 @@ function updateStepper() {
     });
 }
 
-function goTo(step, { animate = true } = {}) {
-    const prev = state.step;
+function goTo(step) {
     state.step = step;
-    const inputCard = $("inputCard");
-    const workspace = $("workspace");
-    inputCard.hidden = step !== "input";
-    workspace.hidden = step === "input";
-    if (animate && prev !== step) {
-        inputCard.classList.remove("anim-back");
-        workspace.classList.remove("anim-forward");
-        void (step === "input" ? inputCard : workspace).offsetWidth;
-        if (step === "input") inputCard.classList.add("anim-back");
-        else workspace.classList.add("anim-forward");
-    }
+    $("inputCard").hidden = step !== "input";
+    $("workspace").hidden = step === "input";
     updateStepper();
 }
 
@@ -182,8 +86,12 @@ function startNewDraft() {
 }
 
 const retryable = (error) => error.status === 0 || error.status === 429 || error.status >= 500;
+const selected = (name) => document.querySelector(`input[name="${name}"]:checked`).value;
 
-// ---- AI Status ----
+function setRadio(name, value) {
+    const target = document.querySelector(`input[name="${name}"][value="${value}"]`);
+    if (target) target.checked = true;
+}
 
 function renderAiStatus(data) {
     const pill = $("aiStatusPill");
@@ -193,49 +101,51 @@ function renderAiStatus(data) {
     const homeSub = $("homeAiSub");
 
     let cls = "unknown";
-    let text = "AI";
+    let text = "AI status";
     let homeShort = "Checking";
     if (!data || !data.configured || data.status === "not_configured") {
         cls = "warn";
-        text = "AI off";
+        text = "AI not configured";
         homeShort = "Not set up";
     } else if (data.status === "ok" || data.status === "configured") {
         cls = "ok";
-        text = data.activeModel ? data.activeModel.replace("gemini-", "") : "AI ready";
+        text = data.activeModel ? `AI ready · ${data.activeModel}` : "AI ready";
         homeShort = "Ready";
     } else if (data.code === "api_key_invalid") {
         cls = "error";
-        text = "Key issue";
+        text = "AI key issue";
         homeShort = "Key issue";
     } else if (data.code === "quota_exceeded") {
         cls = "warn";
-        text = "Quota hit";
+        text = "AI quota reached";
         homeShort = "Quota hit";
     } else if (data.status === "error") {
         cls = "error";
-        text = "AI issue";
+        text = "AI unavailable";
         homeShort = "Issue";
     }
 
     if (pill && label) {
         pill.className = `ai-status-pill ${cls}`;
         label.textContent = text;
-        pill.title = data && data.message ? `${data.message} (click to verify)` : "Click to verify Gemini API key";
+        pill.title = data && data.message ? `${data.message} (click to re-check)` : "Click to test Gemini API connection";
     }
     if (homeCard && homeState && homeSub) {
-        homeCard.className = `metric metric-btn ${cls}`;
+        homeCard.className = `stat-tile stat-tile-btn ${cls}`;
         homeState.textContent = homeShort;
-        homeSub.textContent = data && data.activeModel ? data.activeModel : "Tap to verify";
+        homeSub.textContent = data && data.activeModel ? data.activeModel : (data && data.message ? data.message.slice(0, 48) : "Tap to verify key");
     }
 }
 
 async function refreshAiStatus({ probe = false, force = false, notify = false } = {}) {
     const pill = $("aiStatusPill");
     const label = $("aiStatusText");
+    const homeState = $("homeAiState");
     if (probe && pill && label) {
         pill.disabled = true;
-        label.textContent = "Checking…";
+        label.textContent = "Checking AI…";
     }
+    if (probe && homeState) homeState.textContent = "Checking…";
     try {
         const query = probe ? `?probe=1${force ? "&force=1" : ""}` : "";
         const data = await api(`/api/ai/status${query}`);
@@ -253,7 +163,16 @@ async function refreshAiStatus({ probe = false, force = false, notify = false } 
     }
 }
 
-// ---- Home Recent Activity ----
+function renderHomeProfile(profile) {
+    if (!profile || !$("homeProfileScore")) return;
+    let total = 0;
+    for (const [key, weight] of Object.entries(PROFILE_WEIGHTS)) {
+        const value = key === "resume" ? profile.resume : profile[key];
+        if (Array.isArray(value) ? value.length : value) total += weight;
+    }
+    $("homeProfileScore").textContent = `${total}%`;
+    $("homeResumeState").textContent = profile.resume ? `Resume: ${profile.resume.filename}` : "No resume uploaded";
+}
 
 function renderHomeHistory(records) {
     const list = $("homeRecentList");
@@ -261,25 +180,22 @@ function renderHomeHistory(records) {
     const statusOf = (r) => String(r.status || "draft").toLowerCase().replace(/[^a-z-]/g, "");
     const sent = records.filter((r) => statusOf(r) === "sent");
     const drafts = records.filter((r) => statusOf(r) === "draft" || statusOf(r) === "follow-up");
-    const due = records.filter(isFollowUpDue);
     const weekAgo = Date.now() - WEEK_MS;
     const thisWeek = sent.filter((r) => new Date(r.sent_at || r.updated_at).getTime() > weekAgo).length;
 
-    animateNumber("homeStatSent", sent.length);
-    animateNumber("homeStatFollowup", due.length);
+    if ($("homeStatSent")) $("homeStatSent").textContent = sent.length;
     if ($("homeStatWeek")) $("homeStatWeek").textContent = `${thisWeek} this week`;
-    if ($("homeStatDraft")) $("homeStatDraft").textContent = `${drafts.length} draft${drafts.length === 1 ? "" : "s"}`;
+    if ($("homeStatDraft")) $("homeStatDraft").textContent = drafts.length;
 
-    const recent = records.slice(0, 5);
+    const recent = records.slice(0, 4);
     if (!recent.length) {
-        list.replaceChildren(el("p", { className: "empty-line", text: "No emails yet. Paste a message above to send your first email." }));
+        list.replaceChildren(el("p", { className: "muted-note", text: "No emails yet. Create your first email in Compose or Bulk send." }));
         return;
     }
     list.replaceChildren(
         ...recent.map((record) => {
             const status = statusOf(record);
-            const meta = [record.recipient || "No recipient", record.company].filter(Boolean).join(" · ");
-            const dueTag = isFollowUpDue(record) ? el("span", { className: "tag warn", text: "Follow up" }) : null;
+            const meta = [record.recipient || "No recipient", timeAgo(record.sent_at || record.updated_at || record.created_at)].filter(Boolean).join(" · ");
             const modeTag = record.generation_mode === "ai"
                 ? el("span", { className: "tag ai-tag", text: "AI" })
                 : record.generation_mode === "template"
@@ -289,47 +205,54 @@ function renderHomeHistory(records) {
                 "button",
                 {
                     type: "button",
-                    className: "history-row",
+                    className: "home-recent-row",
                     onClick: () => loadRecord(record, { reuse: status === "sent" }),
                 },
-                el("span", { className: "history-main" }, el("strong", { text: record.subject || "(no subject)" }), el("span", { className: "history-meta", text: meta })),
                 el(
                     "span",
-                    { className: "history-side" },
-                    dueTag,
+                    { className: "home-recent-main" },
+                    el("strong", { text: record.subject || "(no subject)" }),
+                    el("span", { text: meta }),
+                ),
+                el(
+                    "span",
+                    { className: "home-recent-side" },
                     modeTag,
                     el("span", { className: `pill ${status}`, text: STATUS_LABELS[status] || status }),
-                    el("time", { text: timeAgo(record.sent_at || record.updated_at || record.created_at) }),
                 ),
             );
         }),
     );
 }
 
-// ---- Compose Flow (2 Steps) ----
-
 function renderSourcePeek(label) {
     const url = getPreviewUrl();
     const text = getInput().text.trim().replace(/\s+/g, " ");
     $("sourcePeekImage").hidden = !url;
     if (url) $("sourcePeekImage").src = url;
-    $("sourcePeekText").textContent = label || (url ? `Screenshot${text ? " + note" : ""}` : text.slice(0, 64));
+    $("sourcePeekText").textContent = label || (url ? `Screenshot${text ? " + your note" : ""}` : text.slice(0, 120));
 }
 
+/** 2-Step Compose: Step 1 extracts details AND immediately writes the draft into Step 2. */
 async function extractAndWrite() {
     const input = getInput();
     const text = input.text.trim();
     const notice = $("inputNotice");
     hideNotice(notice);
     if (!input.file && text.replace(/\s/g, "").length < 10) {
-        showNotice(notice, "error", "Paste a message or job post, or drop a screenshot first.");
+        showNotice(notice, "error", "Paste a message or job post, or add a screenshot first.");
         $("pasteInput").focus();
         return;
     }
 
     const button = $("analyzeBtn");
     if (button.disabled) return;
-    setBusy(button, true, input.file ? "Reading & writing…" : "Writing email…");
+    const startStyle = $("startStyle") ? $("startStyle").value : "professional";
+    const startLength = $("startLength") ? $("startLength").value : "short";
+    const startNote = $("startNote") ? $("startNote").value.trim() : "";
+
+    setBusy(button, true, input.file ? "Reading & writing" : "Extracting & writing");
+    $("inputCard").setAttribute("aria-busy", "true");
     try {
         const senderEmail = (currentProfile() && currentProfile().email) || "";
         let data;
@@ -346,17 +269,21 @@ async function extractAndWrite() {
         state.context = data.context;
         resetComposer();
         renderContext(data.context, currentProfile());
-        if (input.file && text) $("ctxNote").value = text.slice(0, 1000);
+        setRadio("style", startStyle);
+        setRadio("length", startLength);
+        if (startNote) $("ctxNote").value = startNote;
+        else if (input.file && text) $("ctxNote").value = text.slice(0, 1000);
+        syncToneControls();
         renderSourcePeek();
-        renderMatchScore(data.context);
-        setDetailsOpen(Boolean(!data.context.recipientEmail && !data.context.needsRecipientConfirmation));
         goTo("compose");
 
+        // Automatically draft the email as part of Step 1 -> Step 2!
         await generate({ regenerate: false, quietMissing: true });
     } catch (error) {
         showNotice(notice, "error", error.message, retryable(error) ? { label: "Try again", onClick: extractAndWrite } : undefined);
     } finally {
         setBusy(button, false);
+        $("inputCard").removeAttribute("aria-busy");
     }
 }
 
@@ -367,7 +294,6 @@ async function generate({ regenerate = false, allowTemplateOverwrite = false, qu
     const details = collectDetails();
     const problem = detailsProblem(details);
     if (problem) {
-        setDetailsOpen(true);
         showNotice($("reviewNotice"), "error", problem.message);
         if (!quietMissing) problem.field.focus();
         setMailState("empty");
@@ -376,7 +302,7 @@ async function generate({ regenerate = false, allowTemplateOverwrite = false, qu
     if (regenerate && state.edited && !allowTemplateOverwrite) {
         const confirmed = await confirmDialog({
             title: "Rewrite this email?",
-            message: "Your unsaved edits will be replaced.",
+            message: "Rewriting will replace your unsaved edits to the subject and message.",
             confirmLabel: "Rewrite",
         });
         if (!confirmed) return;
@@ -386,28 +312,30 @@ async function generate({ regenerate = false, allowTemplateOverwrite = false, qu
     if (button.disabled) return;
     const firstDraft = $("mailForm").hidden;
     const hadAiDraft = state.hasDraft && state.lastDraftMode === "ai";
-    setBusy(button, true, regenerate ? "Rewriting" : "Updating");
-    if (firstDraft) setMailState("loading");
-    else if (regenerate) setRewriting(true);
-
+    setBusy(button, true, regenerate ? "Rewriting" : "Writing email");
+    if (firstDraft) {
+        setMailState("loading");
+        if (window.innerWidth <= 1100) $("composeCard").scrollIntoView({ behavior: "smooth", block: "start" });
+    } else if (regenerate) {
+        setRewriting(true);
+    }
     try {
         const { saveSenderName, ...payload } = details;
         if (saveSenderName && payload.senderName) {
             const saved = await saveProfileFields({ fullName: payload.senderName }).catch(() => null);
             if (saved) $("nameAsk").hidden = true;
         }
-        const tone = getTone();
         const data = await api("/api/email-assistant/draft", {
             method: "POST",
-            json: { ...payload, style: tone.style, length: tone.length, historyId: state.historyId },
+            json: { ...payload, style: selected("style"), length: selected("length"), historyId: state.historyId },
         });
         refreshAiStatus();
         if (regenerate && !allowTemplateOverwrite && hadAiDraft && data.draft.mode === "template") {
-            const reason = data.draft.aiError || (data.draft.warnings && data.draft.warnings[0]) || "AI unavailable.";
+            const reason = data.draft.aiError || (data.draft.warnings && data.draft.warnings[0]) || "AI generation is temporarily unavailable.";
             showNotice(
                 $("composeNotice"),
                 "warn",
-                `Kept your AI draft. ${reason}`,
+                `Kept your previous AI draft. ${reason}`,
                 {
                     label: "Use template anyway",
                     onClick: () => {
@@ -427,6 +355,7 @@ async function generate({ regenerate = false, allowTemplateOverwrite = false, qu
         state.lastDraftMode = data.draft.mode || null;
         if (!state.sendKey) state.sendKey = newRequestKey();
         showDraft(data.draft, { to: details.recipientEmail, regenerate });
+        syncToneControls();
         updateStepper();
         loadHistory();
     } catch (error) {
@@ -442,7 +371,7 @@ async function loadRecord(record, { reuse }) {
     if (state.edited && !state.sent) {
         const confirmed = await confirmDialog({
             title: "Open another email?",
-            message: "Unsaved edits will be lost.",
+            message: "Unsaved edits to your current email will be lost.",
             confirmLabel: "Open email",
         });
         if (!confirmed) return;
@@ -460,11 +389,9 @@ async function loadRecord(record, { reuse }) {
     state.lastDraftMode = record.generation_mode || null;
     state.sendKey = newRequestKey();
     renderSavedDetails(record, currentProfile());
-    renderSourcePeek(reuse ? `Reusing: ${record.subject || "sent email"}` : `Draft: ${record.subject || "untitled"}`);
-    if ($("matchPill")) $("matchPill").hidden = true;
-    setDetailsOpen(false);
+    renderSourcePeek(reuse ? `Reusing: ${record.subject || "sent email"}` : `Saved draft: ${record.subject || "untitled"}`);
     const failed = record.status === "failed";
-    const warnings = failed && record.error ? [`Last send failed: ${record.error}`] : [];
+    const warnings = failed && record.error ? [`Last send attempt failed: ${record.error}`] : [];
     showDraft(
         {
             subject: record.subject,
@@ -485,128 +412,19 @@ async function newEmail() {
     if (state.step !== "input" && state.edited && !state.sent) {
         const confirmed = await confirmDialog({
             title: "Start a new email?",
-            message: "Unsaved edits will be discarded.",
+            message: "Unsaved edits to your current email will be discarded.",
             confirmLabel: "Start new",
         });
         if (!confirmed) return;
     }
     startNewDraft();
     resetInput();
+    if ($("startNote")) $("startNote").value = "";
     clearReview();
     resetComposer();
-    if ($("matchPill")) $("matchPill").hidden = true;
-    setDetailsOpen(false);
     goTo("input");
     go("compose");
     $("pasteInput").focus();
-}
-
-// ---- Home Quick Start ----
-
-function initHomeQuickStart() {
-    const input = $("homeQuickInput");
-    const btn = $("homeQuickBtn");
-    if (!input || !btn) return;
-    const launch = async () => {
-        const text = input.value.trim();
-        if (text.replace(/\s/g, "").length < 10) {
-            go("compose");
-            goTo("input");
-            $("pasteInput").focus();
-            return;
-        }
-        $("pasteInput").value = text;
-        input.value = "";
-        go("compose");
-        goTo("input", { animate: false });
-        await extractAndWrite();
-    };
-    btn.addEventListener("click", launch);
-    input.addEventListener("keydown", (event) => {
-        if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
-            event.preventDefault();
-            launch();
-        }
-    });
-}
-
-// ---- Command Palette (Ctrl+K) ----
-
-function initCommandPalette() {
-    const dialog = $("cmdPalette");
-    const search = $("cmdSearch");
-    const list = $("cmdList");
-    if (!dialog || !search || !list) return;
-
-    const actions = [
-        { label: "Go to Home", hint: "Dashboard", run: () => go("home") },
-        { label: "New 2-step email", hint: "Compose", run: () => newEmail() },
-        { label: "Open Bulk send (AI)", hint: "Outreach", run: () => go("batch") },
-        { label: "Open History & CRM", hint: "Tracker", run: () => go("history") },
-        { label: "Open Profile", hint: "Resume", run: () => go("profile") },
-        { label: "Check Gemini AI status", hint: "Probe key", run: () => refreshAiStatus({ probe: true, force: true, notify: true }) },
-        { label: "Switch to Light theme", hint: "Theme", run: () => applyTheme("light") },
-        { label: "Switch to Dark theme", hint: "Theme", run: () => applyTheme("dark") },
-    ];
-
-    let selectedIdx = 0;
-    let filtered = actions;
-
-    const renderList = () => {
-        const q = search.value.trim().toLowerCase();
-        filtered = q ? actions.filter((a) => a.label.toLowerCase().includes(q) || a.hint.toLowerCase().includes(q)) : actions;
-        selectedIdx = Math.min(selectedIdx, Math.max(0, filtered.length - 1));
-        list.replaceChildren(
-            ...filtered.map((item, idx) =>
-                el(
-                    "button",
-                    {
-                        type: "button",
-                        className: `cmd-item${idx === selectedIdx ? " selected" : ""}`,
-                        onClick: () => {
-                            dialog.close();
-                            item.run();
-                        },
-                    },
-                    el("span", { text: item.label }),
-                    el("span", { text: item.hint }),
-                ),
-            ),
-        );
-    };
-
-    const open = () => {
-        search.value = "";
-        selectedIdx = 0;
-        renderList();
-        dialog.showModal();
-        search.focus();
-    };
-
-    if ($("cmdTrigger")) $("cmdTrigger").addEventListener("click", open);
-    search.addEventListener("input", () => { selectedIdx = 0; renderList(); });
-    search.addEventListener("keydown", (event) => {
-        if (event.key === "ArrowDown") {
-            event.preventDefault();
-            selectedIdx = (selectedIdx + 1) % Math.max(1, filtered.length);
-            renderList();
-        } else if (event.key === "ArrowUp") {
-            event.preventDefault();
-            selectedIdx = (selectedIdx - 1 + filtered.length) % Math.max(1, filtered.length);
-            renderList();
-        } else if (event.key === "Enter" && filtered[selectedIdx]) {
-            event.preventDefault();
-            dialog.close();
-            filtered[selectedIdx].run();
-        }
-    });
-    document.addEventListener("keydown", (event) => {
-        if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
-            event.preventDefault();
-            if (dialog.open) dialog.close();
-            else open();
-        }
-    });
 }
 
 function acceptsPastedImage(event) {
@@ -617,14 +435,12 @@ function acceptsPastedImage(event) {
     return state.step === "input" && !editable;
 }
 
-// ---- Boot ----
-
 initTheme();
 initShell();
 initComposer(state, { generate, newEmail, refreshAiStatus });
 initInput({ onAnalyze: extractAndWrite, acceptsPastedImage });
 initReview();
-onProfileChange(() => { if (state.context) renderMatchScore(state.context); });
+onProfileChange(renderHomeProfile);
 initProfile();
 initGmail();
 onHistoryChange(renderHomeHistory);
@@ -635,13 +451,8 @@ initHistory({
 });
 initBatch();
 initSetup();
-initHomeQuickStart();
-initCommandPalette();
-renderGreeting();
 updateStepper();
 refreshAiStatus();
-requestAnimationFrame(moveNavIndicator);
-window.addEventListener("resize", moveNavIndicator);
 
 document.querySelectorAll("[data-go-step]").forEach((button) => {
     button.addEventListener("click", () => {
@@ -655,11 +466,13 @@ document.querySelectorAll("[data-go-step]").forEach((button) => {
     });
 });
 
-if ($("toggleDetailsBtn")) {
-    $("toggleDetailsBtn").addEventListener("click", () => setDetailsOpen($("reviewCard").hidden));
+if ($("aiStatusPill")) {
+    $("aiStatusPill").addEventListener("click", () => refreshAiStatus({ probe: true, force: true, notify: true }));
 }
-if ($("aiStatusPill")) $("aiStatusPill").addEventListener("click", () => refreshAiStatus({ probe: true, force: true, notify: true }));
-if ($("homeAiCard")) $("homeAiCard").addEventListener("click", () => refreshAiStatus({ probe: true, force: true, notify: true }));
+if ($("homeAiCard")) {
+    $("homeAiCard").addEventListener("click", () => refreshAiStatus({ probe: true, force: true, notify: true }));
+}
+
 $("newEmailBtn").addEventListener("click", newEmail);
 $("generateBtn").addEventListener("click", () => generate({ regenerate: true }));
 $("sourcePeek").addEventListener("click", () => {
@@ -673,19 +486,14 @@ $("reviewCard").addEventListener("keydown", (event) => {
     }
 });
 onViewChange((view) => {
-    requestAnimationFrame(moveNavIndicator);
     if (view === "history" || view === "home") loadHistory();
 });
-api("/api/auth/me").then((data) => {
-    state.username = data.username || "";
-    $("accountName").textContent = state.username;
-    renderGreeting();
-}).catch(() => undefined);
+api("/api/auth/me").then((data) => { $("accountName").textContent = data.username || ""; }).catch(() => undefined);
 $("logoutBtn").addEventListener("click", async () => {
     if (state.edited && !state.sent) {
         const confirmed = await confirmDialog({
             title: "Log out?",
-            message: "Unsaved edits will be lost.",
+            message: "Unsaved edits to this email will be lost.",
             confirmLabel: "Log out",
         });
         if (!confirmed) return;

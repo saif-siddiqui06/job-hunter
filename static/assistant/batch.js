@@ -1,8 +1,7 @@
-// Bulk send: AI writer, CSV personalization, preview carousel, duplicate skip, pace delay & failed CSV download.
+// Bulk send: AI outreach writer + CSV personalization + streaming send from connected Gmail.
 import { $, EMAIL_RE, api, confirmDialog, el, hideNotice, setBusy, showNotice, toast } from "./util.js";
 import { currentProfile, onProfileChange } from "./profile.js";
 import { openGmailDialog, refreshGmail } from "./gmail.js";
-import { historyRecords } from "./history.js";
 
 const EMAIL_COLUMNS = ["email", "e-mail"];
 const NAME_COLUMNS = ["name", "full_name", "full name", "first_name", "first name"];
@@ -10,19 +9,19 @@ const NAME_COLUMNS = ["name", "full_name", "full name", "first_name", "first nam
 const BATCH_PRESETS = {
     cold: {
         role: "Software Engineer",
-        purpose: "Introduce my background, highlight my strongest skills from my profile, and ask if they have any openings or time for a quick chat.",
+        purpose: "Introduce my background, highlight my strongest relevant skills from my profile, and ask if they have any suitable openings or time for a quick chat.",
         style: "professional",
         length: "short",
     },
     referral: {
         role: "Backend Developer",
-        purpose: "Politely ask for a brief chat or referral advice regarding engineering opportunities on their team.",
+        purpose: "Politely ask for a brief chat or referral advice regarding engineering opportunities on their team, keeping it easy to say yes to.",
         style: "friendly",
         length: "short",
     },
     internship: {
         role: "Software Engineering Intern",
-        purpose: "Express interest in internship opportunities, highlight hands-on projects and skills from my profile, and share my resume.",
+        purpose: "Express enthusiasm for internship opportunities, highlight hands-on projects and core skills from my profile, and share my resume.",
         style: "concise",
         length: "short",
     },
@@ -30,8 +29,6 @@ const BATCH_PRESETS = {
 
 let csvFile = null;
 let recipients = []; // [{ email, name }]
-let failedRows = []; // [{ email, name }]
-let previewIndex = 0;
 let hasNameColumn = false;
 let uploadFile = null;
 
@@ -53,6 +50,7 @@ function splitCsvLine(line) {
     return cells;
 }
 
+/** Mirrors the server's CSV reading closely enough to preview recipients and {{name}} tokens. */
 function parseRecipients(text) {
     const rows = text.replace(/^\uFEFF/, "").split(/\r?\n/).filter((line) => line.trim());
     if (!rows.length) {
@@ -86,30 +84,19 @@ function personalize(template, name) {
         .replaceAll("{first_name}", first || "there");
 }
 
-function sentEmailSet() {
-    return new Set(
-        historyRecords()
-            .filter((r) => String(r.status || "").toLowerCase() === "sent" && r.recipient)
-            .map((r) => r.recipient.trim().toLowerCase()),
-    );
-}
-
 function renderSamplePreview() {
     const box = $("batchSamplePreview");
     if (!box) return;
     const subject = $("subject").value.trim();
     const message = $("message").value.trim();
-    if (!recipients.length || (!subject && !message)) {
+    const usesToken = /\{\{?(?:name|first_name)\}?\}/.test(subject + message);
+    if (!recipients.length || !usesToken || (!subject && !message)) {
         box.hidden = true;
         return;
     }
-    previewIndex = Math.max(0, Math.min(previewIndex, recipients.length - 1));
-    const current = recipients[previewIndex];
-    if ($("previewCounter")) $("previewCounter").textContent = `${previewIndex + 1} / ${recipients.length}`;
-    if ($("previewPrevBtn")) $("previewPrevBtn").disabled = previewIndex === 0;
-    if ($("previewNextBtn")) $("previewNextBtn").disabled = previewIndex >= recipients.length - 1;
-    $("batchSampleSubject").textContent = `To ${current.email}: ${personalize(subject, current.name) || "(no subject)"}`;
-    $("batchSampleBody").textContent = personalize(message, current.name);
+    const first = recipients[0];
+    $("batchSampleSubject").textContent = `To ${first.email}: ${personalize(subject, first.name) || "(no subject)"}`;
+    $("batchSampleBody").textContent = personalize(message, first.name);
     box.hidden = false;
 }
 
@@ -118,22 +105,19 @@ function renderRecipients() {
     const zone = $("csvZone");
     zone.classList.toggle("has-file", Boolean(csvFile));
     $("csvLabel").textContent = csvFile ? csvFile.name : "Drop a CSV or click to choose";
-    $("csvHint").textContent = csvFile ? `${recipients.length} recipient${recipients.length === 1 ? "" : "s"} · click to replace` : "Columns: email,name";
+    $("csvHint").textContent = csvFile ? `${recipients.length} recipient${recipients.length === 1 ? "" : "s"} found · click to replace` : 'Needs an "email" column, like: email,name';
     preview.hidden = !csvFile;
     if (!csvFile) {
         renderSamplePreview();
         return;
     }
     const invalid = recipients.filter((r) => !EMAIL_RE.test(r.email)).length;
-    const dupes = sentEmailSet();
-    const alreadySent = recipients.filter((r) => dupes.has(r.email.toLowerCase())).length;
     preview.replaceChildren(
-        el("strong", { text: recipients.length ? `${recipients.length} recipient${recipients.length === 1 ? "" : "s"} ready` : "No email addresses found" }),
-        ...recipients.slice(0, 5).map((r) => el("span", { className: "tag", text: r.name ? `${r.name} <${r.email}>` : r.email })),
-        recipients.length > 5 ? el("span", { className: "tag", text: `+${recipients.length - 5} more` }) : null,
-        hasNameColumn ? el("span", { className: "tag good", text: "name column found" }) : null,
-        alreadySent ? el("span", { className: "tag warn", text: `${alreadySent} already emailed` }) : null,
-        invalid ? el("span", { className: "tag warn", text: `${invalid} invalid` }) : null,
+        el("strong", { text: recipients.length ? `Sending to ${recipients.length} recipient${recipients.length === 1 ? "" : "s"}` : "No email addresses found in this file" }),
+        ...recipients.slice(0, 6).map((r) => el("span", { className: "tag", text: r.name ? `${r.name} <${r.email}>` : r.email })),
+        recipients.length > 6 ? el("span", { className: "tag", text: `+${recipients.length - 6} more` }) : null,
+        hasNameColumn ? el("span", { className: "tag good", text: "name column detected ({{first_name}} ready)" }) : null,
+        invalid ? el("span", { className: "tag warn", text: `${invalid} look invalid` }) : null,
     );
     updateSendLabel();
     renderSamplePreview();
@@ -146,9 +130,6 @@ async function setCsv(file) {
         return;
     }
     csvFile = file;
-    previewIndex = 0;
-    failedRows = [];
-    if ($("downloadFailedBtn")) $("downloadFailedBtn").hidden = true;
     recipients = parseRecipients(await file.text());
     hideNotice($("result"));
     renderRecipients();
@@ -162,13 +143,13 @@ function renderAttachment() {
     const resume = currentProfile() && currentProfile().resume;
     const profileOption = document.querySelector('input[name="batchAttach"][value="profile"]');
     profileOption.disabled = !resume;
-    $("batchProfileResume").textContent = resume ? `(${resume.filename})` : "(none)";
+    $("batchProfileResume").textContent = resume ? `(${resume.filename})` : "(none uploaded yet)";
     if (!resume && profileOption.checked) document.querySelector('input[name="batchAttach"][value="none"]').checked = true;
     $("resumeName").textContent = attachChoice() === "upload" && uploadFile ? `Attaching ${uploadFile.name}` : "";
 }
 
 function updateSendLabel() {
-    $("sendBtn").textContent = recipients.length ? `Send to ${recipients.length}` : "Send batch";
+    $("sendBtn").textContent = recipients.length ? `Send to ${recipients.length} recipient${recipients.length === 1 ? "" : "s"}` : "Send batch";
 }
 
 function setProgress(percent, label, count) {
@@ -185,11 +166,8 @@ async function readProgress(response) {
     let done = null;
     const handle = (event) => {
         if (event.type === "error") throw new Error(event.error || "Something went wrong while sending.");
-        if (event.type === "start") setProgress(0, "Preparing…", `0 / ${event.total}`);
-        if (event.type === "progress") {
-            if (event.status === "failed") failedRows.push({ email: event.recipient, name: event.name || "" });
-            setProgress(event.percent, `${event.status === "sent" ? "Sent" : "Failed"}: ${event.recipient}`, `${event.current} / ${event.total}`);
-        }
+        if (event.type === "start") setProgress(0, "Preparing emails", `0 / ${event.total}`);
+        if (event.type === "progress") setProgress(event.percent, `${event.status === "sent" ? "Sent to" : "Failed:"} ${event.recipient}`, `${event.current} / ${event.total}`);
         if (event.type === "done") done = event;
     };
     for (;;) {
@@ -204,21 +182,6 @@ async function readProgress(response) {
     return done;
 }
 
-function downloadFailedCsv() {
-    if (!failedRows.length) return;
-    const escape = (v) => `"${String(v || "").replace(/"/g, '""')}"`;
-    const csv = ["email,name", ...failedRows.map((r) => `${escape(r.email)},${escape(r.name)}`)].join("\n");
-    const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = "failed_recipients.csv";
-    document.body.append(a);
-    a.click();
-    a.remove();
-    URL.revokeObjectURL(url);
-}
-
 async function generateBulkEmail() {
     const notice = $("batchAiNotice");
     const modePill = $("batchAiModePill");
@@ -229,12 +192,12 @@ async function generateBulkEmail() {
     const company = $("batchAiCompany").value.trim();
     const purpose = $("batchAiPurpose").value.trim();
     if (!role && !company && !purpose) {
-        showNotice(notice, "error", "Enter a target role or briefly describe your pitch.");
+        showNotice(notice, "error", "Enter a target role or briefly describe what you want to say.");
         $("batchAiRole").focus();
         return;
     }
 
-    setBusy(button, true, "Writing…");
+    setBusy(button, true, "Writing with AI");
     try {
         const data = await api("/api/batch/generate", {
             method: "POST",
@@ -259,12 +222,12 @@ async function generateBulkEmail() {
             modePill.textContent = draft.mode === "ai" ? "AI draft" : "Template";
         }
         if (draft.mode === "template") {
-            const msg = (draft.warnings && draft.warnings[0]) || draft.aiError || "AI was unavailable; basic template used.";
+            const msg = (draft.warnings && draft.warnings[0]) || draft.aiError || "AI was unavailable, so a basic template was used.";
             showNotice(notice, "warn", msg, { label: "Retry with AI", onClick: generateBulkEmail });
         } else if (draft.warnings && draft.warnings.length) {
             showNotice(notice, "warn", draft.warnings[0]);
         } else {
-            toast("success", "AI bulk email ready.");
+            toast("success", "AI bulk email generated. Review below before sending.");
         }
     } catch (error) {
         showNotice(notice, "error", error.message, { label: "Try again", onClick: generateBulkEmail });
@@ -279,25 +242,19 @@ async function sendBatch(event) {
     const message = $("message").value.trim();
     const result = $("result");
     hideNotice(result);
-    failedRows = [];
-    if ($("downloadFailedBtn")) $("downloadFailedBtn").hidden = true;
-
-    if (!subject || !message) return showNotice(result, "error", "Add a subject and message (or click Generate).");
-    if (!csvFile || !recipients.length) return showNotice(result, "error", "Upload a CSV with at least one email address.");
-    if (attachChoice() === "upload" && !uploadFile) return showNotice(result, "error", "Choose the file to attach.");
+    if (!subject || !message) return showNotice(result, "error", "Add a subject and a message (or click Generate with AI).");
+    if (!csvFile || !recipients.length) return showNotice(result, "error", "Add a CSV with at least one email address.");
+    if (attachChoice() === "upload" && !uploadFile) return showNotice(result, "error", "Choose the file to attach, or pick another attachment option.");
 
     const status = await refreshGmail();
     if (!status.connected) {
-        showNotice(result, "info", "Connect Gmail first.", { label: "Connect Gmail", onClick: openGmailDialog });
+        showNotice(result, "info", "Connect Gmail first, then click Send again.", { label: "Connect Gmail", onClick: openGmailDialog });
         openGmailDialog();
         return;
     }
-
-    const skipDupes = Boolean($("batchSkipDupes") && $("batchSkipDupes").checked);
-    const delaySeconds = Number($("batchDelay") ? $("batchDelay").value : 0) || 0;
     const confirmed = await confirmDialog({
-        title: `Send bulk email?`,
-        message: `Send "${subject}" from ${status.account || "your Gmail"}${delaySeconds ? ` with a ${delaySeconds}s gap between sends` : ""}.`,
+        title: `Send to ${recipients.length} recipient${recipients.length === 1 ? "" : "s"}?`,
+        message: `Send "${subject}" from ${status.account || "your Gmail"}.`,
         confirmLabel: "Send batch",
     });
     if (!confirmed) return;
@@ -307,16 +264,12 @@ async function sendBatch(event) {
     form.append("subject", subject);
     form.append("message", message);
     form.append("csv", csvFile, csvFile.name);
-    form.append("delay_seconds", String(delaySeconds));
-    if (skipDupes) {
-        form.append("skip_emails", JSON.stringify(Array.from(sentEmailSet())));
-    }
     if (attachChoice() === "upload") form.append("resume", uploadFile, uploadFile.name);
     if (attachChoice() === "profile") form.append("use_profile_resume", "1");
 
     const button = $("sendBtn");
     setBusy(button, true, "Sending");
-    setProgress(0, "Starting…", `0 / ${recipients.length}`);
+    setProgress(0, "Starting", `0 / ${recipients.length}`);
     try {
         const response = await fetch("/send", { method: "POST", body: form, credentials: "same-origin", headers: { "X-Requested-With": "ApplyRocket" } });
         if (!response.ok || !(response.headers.get("content-type") || "").includes("application/x-ndjson")) {
@@ -326,17 +279,15 @@ async function sendBatch(event) {
         const done = await readProgress(response);
         if (done) {
             const failed = done.failed ? `, ${done.failed} failed` : "";
-            const skipped = done.skipped ? `, ${done.skipped} skipped` : "";
-            showNotice(result, done.failed ? "warn" : "success", `Done. ${done.count} of ${done.total} sent${failed}${skipped}.`);
-            if (failedRows.length && $("downloadFailedBtn")) $("downloadFailedBtn").hidden = false;
+            showNotice(result, done.failed ? "warn" : "success", `Done. ${done.count} of ${done.total} emails sent${failed}.`);
             toast(done.failed ? "info" : "success", `Batch finished: ${done.count} sent${failed}.`);
         }
     } catch (error) {
-        showNotice(result, "error", error.message === "Failed to fetch" ? "Connection error." : error.message);
+        showNotice(result, "error", error.message === "Failed to fetch" ? "Connection error. Make sure the app is still running." : error.message);
     } finally {
         setBusy(button, false);
         updateSendLabel();
-        setTimeout(() => { $("progressWrap").hidden = true; }, 1600);
+        setTimeout(() => { $("progressWrap").hidden = true; }, 1500);
     }
 }
 
@@ -354,11 +305,8 @@ function clearForm() {
     $("emailForm").reset();
     csvFile = null;
     recipients = [];
-    failedRows = [];
-    previewIndex = 0;
     hasNameColumn = false;
     uploadFile = null;
-    if ($("downloadFailedBtn")) $("downloadFailedBtn").hidden = true;
     hideNotice($("result"));
     $("progressWrap").hidden = true;
     renderRecipients();
@@ -411,9 +359,6 @@ export function initBatch() {
         });
     });
 
-    if ($("previewPrevBtn")) $("previewPrevBtn").addEventListener("click", () => { previewIndex--; renderSamplePreview(); });
-    if ($("previewNextBtn")) $("previewNextBtn").addEventListener("click", () => { previewIndex++; renderSamplePreview(); });
-    if ($("downloadFailedBtn")) $("downloadFailedBtn").addEventListener("click", downloadFailedCsv);
     if ($("batchAiGenerateBtn")) $("batchAiGenerateBtn").addEventListener("click", generateBulkEmail);
     $("subject").addEventListener("input", renderSamplePreview);
     $("message").addEventListener("input", renderSamplePreview);

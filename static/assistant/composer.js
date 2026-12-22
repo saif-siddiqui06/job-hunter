@@ -1,4 +1,4 @@
-// Email pane: calm letter canvas, single-source tone/length, follow-up reminder, and explicit Send.
+// Email pane: editable preview, attachment, rewrite, save, copy and the explicit Send.
 import { $, EMAIL_RE, api, confirmDialog, el, formatTime, hideNotice, newRequestKey, renderNotices, setBusy, showNotice, toast } from "./util.js";
 import { currentProfile, hasResume, onProfileChange, uploadResume } from "./profile.js";
 import { gmailStatus, methodLabel, onGmailChange, openGmailDialog, refreshGmail } from "./gmail.js";
@@ -8,10 +8,8 @@ import { go } from "./shell.js";
 
 let state;
 let hooks;
-let sendContent = [];
 
 const notice = () => $("composeNotice");
-const sendLabel = () => sendContent.map((node) => node.cloneNode(true));
 
 export function setMailState(mode) {
     $("mailEmpty").hidden = mode !== "empty";
@@ -20,30 +18,29 @@ export function setMailState(mode) {
 }
 
 export function setRewriting(busy) {
-    if ($("mailBodyWrap")) $("mailBodyWrap").classList.toggle("is-rewriting", busy);
-    if ($("mailRewriteOverlay")) $("mailRewriteOverlay").hidden = !busy;
-    for (const id of ["retryAiBtn", "quickStyle", "quickLength"]) {
-        if ($(id)) $(id).disabled = busy;
-    }
-}
-
-export function getTone() {
-    return {
-        style: ($("quickStyle") && $("quickStyle").value) || "professional",
-        length: ($("quickLength") && $("quickLength").value) || "short",
-    };
-}
-
-export function syncToneControls() {
-    // Kept as a no-op export so main.js calls remain clean; quickStyle/quickLength are the single source of truth.
+    const wrap = $("mailBodyWrap");
+    const overlay = $("mailRewriteOverlay");
+    if (wrap) wrap.classList.toggle("is-rewriting", busy);
+    if (overlay) overlay.hidden = !busy;
+    if ($("retryAiBtn")) $("retryAiBtn").disabled = busy;
+    if ($("quickStyle")) $("quickStyle").disabled = busy;
+    if ($("quickLength")) $("quickLength").disabled = busy;
 }
 
 function updateCounts() {
     const counts = $("mailCounts");
     if (!counts) return;
-    const raw = $("mailBody").value || "";
-    const words = raw.trim() ? raw.trim().split(/\s+/).filter(Boolean).length : 0;
-    counts.textContent = `${words} word${words === 1 ? "" : "s"} · ${raw.length.toLocaleString()} chars`;
+    const text = ($("mailBody").value || "").trim();
+    const words = text ? text.split(/\s+/).filter(Boolean).length : 0;
+    const chars = ($("mailBody").value || "").length;
+    counts.textContent = `${words} word${words === 1 ? "" : "s"} · ${chars.toLocaleString()} char${chars === 1 ? "" : "s"}`;
+}
+
+export function syncToneControls() {
+    const style = document.querySelector('input[name="style"]:checked');
+    const length = document.querySelector('input[name="length"]:checked');
+    if ($("quickStyle") && style) $("quickStyle").value = style.value;
+    if ($("quickLength") && length) $("quickLength").value = length.value;
 }
 
 function setModeIndicator(draft) {
@@ -74,7 +71,8 @@ function setModeIndicator(draft) {
                 timeout: "AI timed out — template used",
             };
             $("aiFallbackTitle").textContent = titles[draft.aiErrorCode] || "Basic template used";
-            $("aiFallbackText").textContent = (draft.warnings && draft.warnings[0]) || draft.aiError || "AI generation was unavailable.";
+            const fallbackMsg = (draft.warnings && draft.warnings[0]) || draft.aiError || "AI generation was unavailable, so a basic template was used.";
+            $("aiFallbackText").textContent = fallbackMsg;
         }
     }
 }
@@ -93,7 +91,9 @@ function renderFrom() {
     if (status.connected) {
         from.replaceChildren(el("strong", { text: status.account || "Your Gmail" }), ` · ${methodLabel(status.method)}`);
     } else {
-        from.replaceChildren(el("button", { type: "button", className: "link-btn", text: "Connect Gmail to send", onClick: openGmailDialog }));
+        from.replaceChildren(
+            el("button", { type: "button", className: "link-btn", text: "Connect Gmail to send", onClick: openGmailDialog }),
+        );
     }
 }
 
@@ -103,29 +103,33 @@ function renderAttachment() {
     if (!resume) box.checked = false;
     box.disabled = !resume || state.sent;
     $("attachmentName").textContent = resume ? (box.checked ? resume.filename : `Attach ${resume.filename}`) : "No resume on file";
-    $("changeResumeBtn").textContent = resume ? "Change" : "Upload";
+    $("changeResumeBtn").textContent = resume ? "Change" : "Upload resume";
 }
 
 function autoGrow() {
     const body = $("mailBody");
     body.style.height = "auto";
-    body.style.height = `${Math.min(Math.max(body.scrollHeight + 2, 290), 960)}px`;
+    body.style.height = `${Math.min(Math.max(body.scrollHeight + 2, 320), 1000)}px`;
 }
 
 function setSent(sent) {
     state.sent = sent;
     for (const id of ["mailTo", "mailSubject", "mailBody"]) $(id).readOnly = sent;
-    for (const id of ["regenerateBtn", "saveDraftBtn", "changeResumeBtn", "retryAiBtn", "quickStyle", "quickLength", "followUpDays"]) {
+    for (const id of ["regenerateBtn", "saveDraftBtn", "changeResumeBtn", "retryAiBtn", "quickStyle", "quickLength"]) {
         if ($(id)) $(id).disabled = sent;
     }
     const button = $("sendMailBtn");
     button.disabled = sent;
     button.classList.toggle("sent", sent);
-    if (sent) button.textContent = "Sent ✓";
+    if (sent) button.textContent = "Sent";
     else if (!button.getAttribute("aria-busy")) button.replaceChildren(...sendLabel());
     renderAttachment();
 }
 
+let sendContent = [];
+const sendLabel = () => sendContent.map((node) => node.cloneNode(true));
+
+/** Puts a generated (or reopened) draft into the composer. */
 export function showDraft(draft, { to = "", regenerate = false, status = "draft" } = {}) {
     if (!regenerate || !$("mailTo").value.trim()) $("mailTo").value = to || "";
     $("mailSubject").value = draft.subject || "";
@@ -142,11 +146,7 @@ export function showDraft(draft, { to = "", regenerate = false, status = "draft"
     setSent(false);
     renderFrom();
     updateCounts();
-
-    const form = $("mailForm");
-    form.classList.remove("draft-reveal");
-    void form.offsetWidth;
-    form.classList.add("draft-reveal");
+    syncToneControls();
     requestAnimationFrame(autoGrow);
 }
 
@@ -164,11 +164,11 @@ export function resetComposer() {
 }
 
 function sendProblem(to, subject, body) {
-    if (!to) return { field: "mailTo", message: "Add a recipient email address before sending." };
-    if (!EMAIL_RE.test(to)) return { field: "mailTo", message: "Enter a valid single email address like name@company.com." };
+    if (!to) return { field: "mailTo", message: "No recipient email found. Who should this email be sent to?" };
+    if (!EMAIL_RE.test(to)) return { field: "mailTo", message: "The recipient email address isn't valid. Enter a single address like name@company.com." };
     if (!subject) return { field: "mailSubject", message: "Add a subject before sending." };
     if (!body) return { field: "mailBody", message: "The email body is empty." };
-    if ($("attachResume").checked && !hasResume()) return { field: "attachResume", message: "Upload your resume or untick the attachment." };
+    if ($("attachResume").checked && !hasResume()) return { field: "attachResume", message: "Your resume isn't on file. Upload it or untick the attachment." };
     return null;
 }
 
@@ -199,13 +199,12 @@ async function send() {
     try {
         const status = await refreshGmail();
         if (!status.connected) {
-            showNotice(notice(), "info", "Connect Gmail first. Your draft stays right here.", { label: "Connect Gmail", onClick: openGmailDialog });
+            showNotice(notice(), "info", "Connect Gmail first. Your email stays right here; click Send again once you're connected.", { label: "Connect Gmail", onClick: openGmailDialog });
             openGmailDialog();
             return;
         }
         if (!state.sendKey) state.sendKey = newRequestKey();
         const details = collectDetails();
-        const followUpDays = Number($("followUpDays") ? $("followUpDays").value : 0) || 0;
         const data = await api("/api/email-assistant/send", {
             method: "POST",
             headers: { "Idempotency-Key": state.sendKey },
@@ -218,7 +217,6 @@ async function send() {
                 companyName: details.companyName,
                 jobTitle: details.jobTitle,
                 sourceType: details.sourceType,
-                followUpDays,
             },
         });
         state.historyId = data.historyId;
@@ -226,14 +224,13 @@ async function send() {
         setSent(true);
         setStatusPill("sent");
         const when = data.sentAt ? ` at ${formatTime(data.sentAt)}` : "";
-        const reminder = data.followUpAt ? ` Follow-up reminder set for ${data.followUpAt}.` : "";
-        const message = data.alreadySent ? `Already sent${when}, so it wasn't sent again.` : `Sent to ${to}${when}.${reminder}`;
+        const message = data.alreadySent ? `This email was already sent${when}, so it wasn't sent again.` : `Email sent to ${to}${when}.`;
         showNotice(notice(), "success", message, { label: "Write another", onClick: hooks.newEmail });
-        toast("success", data.alreadySent ? "Already sent earlier." : `Sent to ${to}`);
+        toast("success", data.alreadySent ? "Already sent earlier. Not sent twice." : `Sent to ${to}`);
     } catch (error) {
         if (error.data && error.data.historyId) state.historyId = error.data.historyId;
         if (error.status >= 500 || error.status === 0) setStatusPill("failed");
-        const keep = /draft/i.test(error.message) ? "" : " Your draft is still here.";
+        const keep = /draft/i.test(error.message) ? "" : " Your email is still here.";
         showNotice(notice(), "error", `${error.message}${keep}`, actionFor(error.code));
     } finally {
         state.sending = false;
@@ -269,7 +266,7 @@ async function saveDraft() {
             state.historyId = data.activity.id;
         }
         state.edited = false;
-        toast("success", "Draft saved.");
+        toast("success", "Draft saved to History.");
         loadHistory();
     } catch (error) {
         showNotice(notice(), "error", error.message);
@@ -282,10 +279,10 @@ async function copyEmail() {
     const text = `Subject: ${$("mailSubject").value.trim()}\n\n${$("mailBody").value.trim()}`;
     try {
         await navigator.clipboard.writeText(text);
-        toast("success", "Copied email.");
+        toast("success", "Copied subject and message.");
     } catch {
         $("mailBody").select();
-        toast("info", "Press Ctrl+C to copy.");
+        toast("info", "Press Ctrl+C to copy the selected message.");
     }
 }
 
@@ -294,19 +291,19 @@ async function followUp() {
     const body = $("mailBody").value.trim();
     const to = $("mailTo").value.trim();
     if (!subject && !body) {
-        showNotice(notice(), "error", "Generate or write an email first.");
+        showNotice(notice(), "error", "Write or generate an email first, then I can draft a follow-up to it.");
         return;
     }
     if (state.edited && !state.sent) {
         const confirmed = await confirmDialog({
             title: "Replace with a follow-up?",
-            message: "Unsaved edits will be replaced with the follow-up draft.",
+            message: "Unsaved edits to this email will be replaced with the follow-up draft.",
             confirmLabel: "Write follow-up",
         });
         if (!confirmed) return;
     }
     const button = $("followUpBtn");
-    setBusy(button, true, "Drafting…");
+    setBusy(button, true, "Drafting follow-up");
     try {
         const data = await api("/api/generate-follow-up", { method: "POST", json: { subject, body, recipient: to } });
         state.historyId = null;
@@ -324,7 +321,7 @@ async function followUp() {
             aiError: data.aiError || null,
         }, { to, regenerate: true });
         if (hooks.refreshAiStatus) hooks.refreshAiStatus();
-        toast("info", data.mode === "ai" ? "AI follow-up drafted." : "Template follow-up drafted.");
+        toast("info", data.mode === "ai" ? "AI follow-up drafted. Review before sending." : "Template follow-up drafted. Review before sending.");
     } catch (error) {
         showNotice(notice(), "error", error.message);
     } finally {
@@ -336,7 +333,7 @@ function useInBatch() {
     $("subject").value = $("mailSubject").value;
     $("message").value = $("mailBody").value;
     go("batch");
-    toast("info", "Copied into Bulk send.");
+    toast("info", "Subject and message copied into Batch send.");
 }
 
 export function initComposer(sharedState, sharedHooks) {
@@ -349,7 +346,24 @@ export function initComposer(sharedState, sharedHooks) {
         autoGrow();
         updateCounts();
     });
-    if ($("retryAiBtn")) $("retryAiBtn").addEventListener("click", () => hooks.generate({ regenerate: true }));
+    document.querySelectorAll('input[name="style"], input[name="length"]').forEach((radio) => {
+        radio.addEventListener("change", syncToneControls);
+    });
+    if ($("quickStyle")) {
+        $("quickStyle").addEventListener("change", () => {
+            const target = document.querySelector(`input[name="style"][value="${$("quickStyle").value}"]`);
+            if (target) target.checked = true;
+        });
+    }
+    if ($("quickLength")) {
+        $("quickLength").addEventListener("change", () => {
+            const target = document.querySelector(`input[name="length"][value="${$("quickLength").value}"]`);
+            if (target) target.checked = true;
+        });
+    }
+    if ($("retryAiBtn")) {
+        $("retryAiBtn").addEventListener("click", () => hooks.generate({ regenerate: true }));
+    }
     $("attachResume").addEventListener("change", () => {
         state.attachTouched = true;
         renderAttachment();
@@ -364,7 +378,7 @@ export function initComposer(sharedState, sharedHooks) {
             $("attachResume").checked = true;
             state.attachTouched = true;
             renderAttachment();
-            toast("success", `Attached ${file.name}`);
+            toast("success", `Resume uploaded and attached: ${file.name}`);
         } catch (error) {
             showNotice(notice(), "error", error.message);
         }

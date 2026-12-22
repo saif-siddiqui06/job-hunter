@@ -7,7 +7,6 @@ import mimetypes
 import os
 import secrets
 import smtplib
-import time
 
 from flask import Flask, Response, request, jsonify, redirect, send_from_directory, session, stream_with_context
 
@@ -201,30 +200,7 @@ def google_client_config():
 def progress_event(**payload):
     return json.dumps(payload) + "\n"
 
-ALLOWED_STAGES = {"", "applied", "replied", "interview", "offer", "rejected"}
-
-
-def _parse_skip_emails(raw):
-    if not raw:
-        return set()
-    try:
-        parsed = json.loads(raw)
-        if isinstance(parsed, list):
-            return {str(item).strip().lower() for item in parsed if str(item).strip()}
-    except ValueError:
-        pass
-    return {item.strip().lower() for item in raw.split(",") if item.strip()}
-
-
-def _parse_delay_seconds(raw):
-    try:
-        value = float(raw or 0)
-    except (TypeError, ValueError):
-        return 0.0
-    return max(0.0, min(10.0, value))
-
-
-def stream_smtp_progress(server, sender, recipients, subject, message, resume_data, resume_name, delay_seconds=0.0, skipped=0):
+def stream_smtp_progress(server, sender, recipients, subject, message, resume_data, resume_name):
     sent = 0
     failed = 0
     total = len(recipients)
@@ -253,7 +229,6 @@ def stream_smtp_progress(server, sender, recipients, subject, message, resume_da
             yield progress_event(
                 type="progress",
                 recipient=recipient,
-                name=name,
                 status=status,
                 current=index,
                 total=total,
@@ -261,20 +236,15 @@ def stream_smtp_progress(server, sender, recipients, subject, message, resume_da
                 failed=failed,
                 percent=round((index / total) * 100),
             )
-            if delay_seconds > 0 and index < total:
-                time.sleep(delay_seconds)
 
-        done = {"type": "done", "success": True, "count": sent, "failed": failed, "total": total, "percent": 100}
-        if skipped:
-            done["skipped"] = skipped
-        yield progress_event(**done)
+        yield progress_event(type="done", success=True, count=sent, failed=failed, total=total, percent=100)
     finally:
         try:
             server.quit()
         except Exception:
             pass
 
-def stream_google_progress(credentials, sender, recipients, subject, message, resume_data, resume_name, delay_seconds=0.0, skipped=0):
+def stream_google_progress(credentials, sender, recipients, subject, message, resume_data, resume_name):
     service = build("gmail", "v1", credentials=credentials)
     sent = 0
     failed = 0
@@ -304,7 +274,6 @@ def stream_google_progress(credentials, sender, recipients, subject, message, re
         yield progress_event(
             type="progress",
             recipient=recipient,
-            name=name,
             status=status,
             current=index,
             total=total,
@@ -312,13 +281,8 @@ def stream_google_progress(credentials, sender, recipients, subject, message, re
             failed=failed,
             percent=round((index / total) * 100),
         )
-        if delay_seconds > 0 and index < total:
-            time.sleep(delay_seconds)
 
-    done = {"type": "done", "success": True, "count": sent, "failed": failed, "total": total, "percent": 100}
-    if skipped:
-        done["skipped"] = skipped
-    yield progress_event(**done)
+    yield progress_event(type="done", success=True, count=sent, failed=failed, total=total, percent=100)
 
 @app.route("/api/log-activity", methods=["POST"])
 def log_activity_api():
@@ -365,30 +329,6 @@ def update_activity_api(activity_id):
             return jsonify({"success": False, "error": "The subject must be a single line of up to 200 characters."}), 400
         edits = {key: value.strip()[:20000] if isinstance(value, str) else value for key, value in edits.items()}
         changes.update(edits)
-
-    if "stage" in data:
-        stage_val = data["stage"]
-        if not isinstance(stage_val, str) or stage_val.strip().lower() not in ALLOWED_STAGES:
-            return jsonify({"success": False, "error": "Unknown stage."}), 400
-        changes["stage"] = stage_val.strip().lower() or None
-
-    if "follow_up_at" in data:
-        fu = data["follow_up_at"]
-        if fu is None or fu == "":
-            changes["follow_up_at"] = None
-        elif isinstance(fu, str) and len(fu) <= 32:
-            changes["follow_up_at"] = fu.strip()
-        else:
-            return jsonify({"success": False, "error": "Invalid follow-up date."}), 400
-
-    if "notes" in data:
-        notes = data["notes"]
-        if notes is None:
-            changes["notes"] = ""
-        elif isinstance(notes, str):
-            changes["notes"] = notes.strip()[:2000]
-        else:
-            return jsonify({"success": False, "error": "Notes must be text."}), 400
 
     if changes:
         history.update_activity(activity_id, **changes)
@@ -522,18 +462,9 @@ def send_emails():
 
         # Parse CSV
         emails_list = extract_recipient_rows(csv_file)
+
         if not emails_list:
             return jsonify({"success": False, "error": "No valid emails in CSV"}), 400
-
-        skip_set = _parse_skip_emails(request.form.get("skip_emails", ""))
-        delay_seconds = _parse_delay_seconds(request.form.get("delay_seconds", 0))
-        skipped = 0
-        if skip_set:
-            filtered = [row for row in emails_list if row["email"].lower() not in skip_set]
-            skipped = len(emails_list) - len(filtered)
-            emails_list = filtered
-            if not emails_list:
-                return jsonify({"success": False, "error": f"All {skipped} recipient(s) were skipped because they were already emailed."}), 400
 
         # Read resume if provided
         resume_data = None
@@ -552,7 +483,7 @@ def send_emails():
             if not credentials:
                 return jsonify({"success": False, "error": "Please sign in with Google first."}), 401
             return Response(
-                stream_with_context(stream_google_progress(credentials, email, emails_list, subject, message, resume_data, resume_name, delay_seconds=delay_seconds, skipped=skipped)),
+                stream_with_context(stream_google_progress(credentials, email, emails_list, subject, message, resume_data, resume_name)),
                 mimetype="application/x-ndjson",
             )
 
@@ -560,7 +491,7 @@ def send_emails():
         server = smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=30)
         server.login(email, password)
         return Response(
-            stream_with_context(stream_smtp_progress(server, email, emails_list, subject, message, resume_data, resume_name, delay_seconds=delay_seconds, skipped=skipped)),
+            stream_with_context(stream_smtp_progress(server, email, emails_list, subject, message, resume_data, resume_name)),
             mimetype="application/x-ndjson",
         )
 

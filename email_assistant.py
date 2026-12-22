@@ -345,9 +345,5 @@ def send():
         return error(message, 500, "send_failed", historyId=record["id"])
 
     sent_at = history.utc_now()
-    updates = {"status": "sent", "sent_at": sent_at, "error": None, "_gmail_message_id": message_id, "stage": record.get("stage") or "applied"}
-    raw_fu_days = payload.get("followUpDays")
-    if isinstance(raw_fu_days, (int, float)) and 1 <= int(raw_fu_days) <= 90:
-        updates["follow_up_at"] = (datetime.now(timezone.utc) + timedelta(days=int(raw_fu_days))).strftime("%Y-%m-%d")
-    history.update_activity(record["id"], **updates)
-    return jsonify({"success": True, "historyId": record["id"], "sentAt": sent_at, "followUpAt": updates.get("follow_up_at")})
+    history.update_activity(record["id"], status="sent", sent_at=sent_at, error=None, _gmail_message_id=message_id)
+    return jsonify({"success": True, "historyId": record["id"], "sentAt": sent_at})
