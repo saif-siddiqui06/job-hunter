@@ -6,9 +6,10 @@ import { initGmail } from "./gmail.js";
 import { getInput, getPreviewUrl, initInput, resetInput } from "./input.js";
 import { clearReview, collectDetails, detailsProblem, initReview, renderContext, renderSavedDetails } from "./review.js";
 import { initComposer, resetComposer, setMailState, setRewriting, showDraft, syncToneControls } from "./composer.js";
-import { initHistory, loadHistory, onHistoryChange } from "./history.js";
+import { initHistory, isFollowUpDue, loadHistory, onHistoryChange } from "./history.js";
 import { initBatch } from "./batch.js";
 import { initSetup } from "./setup.js";
+import { initFeatures, openFollowupSequence, renderHomeChart, runJobFit, syncResumeSelectors } from "./features.js";
 
 const STEPS = ["input", "compose"];
 const PROFILE_WEIGHTS = { fullName: 20, experience: 20, resume: 15, skills: 10, headline: 10, email: 5, phone: 5, linkedinUrl: 10, portfolioUrl: 5 };
@@ -187,6 +188,16 @@ function renderHomeHistory(records) {
     if ($("homeStatWeek")) $("homeStatWeek").textContent = `${thisWeek} this week`;
     if ($("homeStatDraft")) $("homeStatDraft").textContent = drafts.length;
 
+    const dueCount = records.filter(isFollowUpDue).length;
+    const dueCard = $("homeFollowupCard");
+    if (dueCard) {
+        dueCard.hidden = dueCount === 0;
+        if (dueCount && $("homeFollowupTitle")) {
+            $("homeFollowupTitle").textContent = `${dueCount} follow-up${dueCount === 1 ? "" : "s"} due today`;
+        }
+    }
+    renderHomeChart(records);
+
     const recent = records.slice(0, 4);
     if (!recent.length) {
         list.replaceChildren(el("p", { className: "muted-note", text: "No emails yet. Create your first email in Compose or Bulk send." }));
@@ -275,7 +286,11 @@ async function extractAndWrite() {
         else if (input.file && text) $("ctxNote").value = text.slice(0, 1000);
         syncToneControls();
         renderSourcePeek();
+        syncResumeSelectors(currentProfile(), data.context.jobTitle || "");
         goTo("compose");
+
+        // Run Job-Fit score in parallel without blocking draft generation!
+        runJobFit(data.context.extractedText || text, data.context.jobTitle || "");
 
         // Automatically draft the email as part of Step 1 -> Step 2!
         await generate({ regenerate: false, quietMissing: true });
@@ -437,7 +452,7 @@ function acceptsPastedImage(event) {
 
 initTheme();
 initShell();
-initComposer(state, { generate, newEmail, refreshAiStatus });
+initComposer(state, { generate, newEmail, refreshAiStatus, openFollowupSequence });
 initInput({ onAnalyze: extractAndWrite, acceptsPastedImage });
 initReview();
 onProfileChange(renderHomeProfile);
@@ -451,6 +466,22 @@ initHistory({
 });
 initBatch();
 initSetup();
+initFeatures({
+    refreshAiStatus,
+    getComposeState: () => state,
+    applyDraft: (draft, { openCompose = false, keepTo = false } = {}) => {
+        state.hasDraft = true;
+        state.lastDraftMode = draft.mode || null;
+        if (!state.context) state.context = { sourceType: "clipboard" };
+        if (!state.sendKey) state.sendKey = newRequestKey();
+        showDraft(draft, { to: keepTo ? $("mailTo").value.trim() : "", regenerate: keepTo });
+        if (openCompose) {
+            goTo("compose");
+            go("compose");
+        }
+        updateStepper();
+    },
+});
 updateStepper();
 refreshAiStatus();
 

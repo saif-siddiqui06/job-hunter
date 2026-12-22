@@ -304,6 +304,9 @@ def log_activity_api():
 def list_activities_api():
     return jsonify({"success": True, "activities": history.public_list()})
 
+ALLOWED_STAGES = {"", "applied", "replied", "interview", "offer", "rejected"}
+
+
 @app.route("/api/update-activity/<activity_id>", methods=["PATCH"])
 def update_activity_api(activity_id):
     """Updates a history entry's status and/or, for unsent drafts, its recipient/subject/body."""
@@ -330,6 +333,30 @@ def update_activity_api(activity_id):
         edits = {key: value.strip()[:20000] if isinstance(value, str) else value for key, value in edits.items()}
         changes.update(edits)
 
+    if "stage" in data:
+        stage_val = data["stage"]
+        if not isinstance(stage_val, str) or stage_val.strip().lower() not in ALLOWED_STAGES:
+            return jsonify({"success": False, "error": "Unknown stage."}), 400
+        changes["stage"] = stage_val.strip().lower() or None
+
+    if "follow_up_at" in data:
+        fu = data["follow_up_at"]
+        if fu is None or fu == "":
+            changes["follow_up_at"] = None
+        elif isinstance(fu, str) and len(fu) <= 32:
+            changes["follow_up_at"] = fu.strip()
+        else:
+            return jsonify({"success": False, "error": "Invalid follow-up date."}), 400
+
+    if "notes" in data:
+        notes = data["notes"]
+        if notes is None:
+            changes["notes"] = ""
+        elif isinstance(notes, str):
+            changes["notes"] = notes.strip()[:2000]
+        else:
+            return jsonify({"success": False, "error": "Notes must be text."}), 400
+
     if changes:
         history.update_activity(activity_id, **changes)
     return jsonify({"success": True, "activities": history.public_list()})
@@ -350,7 +377,8 @@ def generate_follow_up_api():
         if not previous_body and not previous_subject:
             return jsonify({"success": False, "error": "Provide the previous email subject or body to generate a follow-up."}), 400
 
-        draft = generate_followup(previous_subject, previous_body, recipient_email, load_profile())
+        sequence_step = payload.get("sequenceStep", 1)
+        draft = generate_followup(previous_subject, previous_body, recipient_email, load_profile(), sequence_step=sequence_step)
         return jsonify({
             "success": True,
             "subject": draft.subject,
@@ -473,7 +501,8 @@ def send_emails():
             resume_data = resume_file.read()
             resume_name = resume_file.filename
         elif request.form.get("use_profile_resume") == "1":
-            stored = load_resume_attachment()
+            resume_id = request.form.get("resume_id") or None
+            stored = load_resume_attachment(resume_id=resume_id)
             if stored is None:
                 return jsonify({"success": False, "error": "Your profile has no resume. Upload one or choose no attachment."}), 400
             resume_data, resume_name = stored[0], stored[1]

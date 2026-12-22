@@ -205,6 +205,9 @@ async function send() {
         }
         if (!state.sendKey) state.sendKey = newRequestKey();
         const details = collectDetails();
+        const resumeSelect = $("composeResumeSelect");
+        const resumeId = resumeSelect && !resumeSelect.hidden ? resumeSelect.value : null;
+        const followUpDays = Number($("followUpDays") ? $("followUpDays").value : 0) || 0;
         const data = await api("/api/email-assistant/send", {
             method: "POST",
             headers: { "Idempotency-Key": state.sendKey },
@@ -213,6 +216,8 @@ async function send() {
                 subject,
                 body,
                 attachResume: $("attachResume").checked,
+                resumeId,
+                followUpDays,
                 historyId: state.historyId,
                 companyName: details.companyName,
                 jobTitle: details.jobTitle,
@@ -388,7 +393,10 @@ export function initComposer(sharedState, sharedHooks) {
     $("saveDraftBtn").addEventListener("click", saveDraft);
     $("copyBtn").addEventListener("click", copyEmail);
     $("regenerateBtn").addEventListener("click", () => hooks.generate({ regenerate: true }));
-    $("followUpBtn").addEventListener("click", followUp);
+    $("followUpBtn").addEventListener("click", () => {
+        if (hooks.openFollowupSequence) hooks.openFollowupSequence();
+        else followUp();
+    });
     $("useInBatchBtn").addEventListener("click", useInBatch);
     onProfileChange(renderAttachment);
     onGmailChange(renderFrom);

@@ -265,7 +265,11 @@ async function sendBatch(event) {
     form.append("message", message);
     form.append("csv", csvFile, csvFile.name);
     if (attachChoice() === "upload") form.append("resume", uploadFile, uploadFile.name);
-    if (attachChoice() === "profile") form.append("use_profile_resume", "1");
+    if (attachChoice() === "profile") {
+        form.append("use_profile_resume", "1");
+        const bSel = $("batchResumeSelect");
+        if (bSel && !bSel.hidden && bSel.value) form.append("resume_id", bSel.value);
+    }
 
     const button = $("sendBtn");
     setBusy(button, true, "Sending");

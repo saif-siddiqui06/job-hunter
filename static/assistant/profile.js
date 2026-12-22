@@ -10,6 +10,11 @@ const FIELDS = {
     linkedinUrl: "pfLinkedin",
     portfolioUrl: "pfPortfolio",
     experience: "pfExperience",
+    location: "pfLocation",
+    noticePeriod: "pfNotice",
+    currentCtc: "pfCurrentCtc",
+    expectedCtc: "pfExpectedCtc",
+    availability: "pfAvailability",
 };
 // How much each part contributes to a useful email (sums to 100).
 const WEIGHTS = { fullName: 20, experience: 20, resume: 15, skills: 10, headline: 10, email: 5, phone: 5, linkedinUrl: 10, portfolioUrl: 5 };

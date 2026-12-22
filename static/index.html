@@ -136,6 +136,25 @@
                 </a>
             </div>
 
+            <div class="card followup-alert-card" id="homeFollowupCard" hidden>
+                <div class="followup-alert-icon" aria-hidden="true">
+                    <svg class="i" viewBox="0 0 24 24"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+                </div>
+                <div class="followup-alert-copy">
+                    <strong id="homeFollowupTitle">Follow-ups due today</strong>
+                    <span id="homeFollowupSub">Send a quick animated sequence bump so recruiters don't forget you.</span>
+                </div>
+                <a class="btn btn-primary" href="#history">Review due →</a>
+            </div>
+
+            <div class="card chart-card" aria-labelledby="homeChartTitle">
+                <div class="card-head">
+                    <h2 id="homeChartTitle">7-day outreach activity</h2>
+                    <span class="pill ai" id="homeStreakPill">0 sent this week</span>
+                </div>
+                <div class="mini-chart" id="homeChart" aria-label="Emails sent over the last 7 days"></div>
+            </div>
+
             <div class="home-actions">
                 <a class="action-card card" href="#compose">
                     <span class="action-icon indigo" aria-hidden="true">
@@ -211,6 +230,14 @@
                     <button type="button" class="ai-status-pill unknown" id="aiStatusPill" title="Click to test Gemini API connection">
                         <span class="ai-status-dot" aria-hidden="true"></span>
                         <span id="aiStatusText">Checking AI…</span>
+                    </button>
+                    <button type="button" class="btn btn-quiet" id="openTemplatesBtn">
+                        <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>
+                        Templates
+                    </button>
+                    <button type="button" class="btn btn-quiet" id="openReplyBtn">
+                        <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><polyline points="9 17 4 12 9 7"/><path d="M20 18v-2a4 4 0 0 0-4-4H4"/></svg>
+                        Reply to recruiter
                     </button>
                     <button type="button" class="btn btn-quiet" id="newEmailBtn">
                         <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
@@ -304,6 +331,20 @@
                     </button>
 
                     <div class="notice-list" id="reviewWarnings"></div>
+
+                    <div class="fit-card" id="fitCard" hidden>
+                        <div class="fit-ring-wrap">
+                            <div class="fit-ring" id="fitRing"><span id="fitScore">--</span></div>
+                        </div>
+                        <div class="fit-copy">
+                            <div class="fit-head">
+                                <strong>Job-fit score</strong>
+                                <button type="button" class="link-btn" id="fitBoostBtn">Emphasize matches</button>
+                            </div>
+                            <p id="fitTip" class="muted-note"></p>
+                            <div class="fit-tags" id="fitTags"></div>
+                        </div>
+                    </div>
 
                     <fieldset class="recipient-chooser" id="recipientChooser" hidden>
                         <legend id="chooserTitle"></legend>
@@ -423,10 +464,12 @@
                             <label class="mail-label" for="mailTo">To</label>
                             <input type="email" id="mailTo" autocomplete="off" maxlength="254" placeholder="name@company.com" />
                         </div>
-                        <div class="mail-line">
+                        <div class="mail-line subject-line">
                             <label class="mail-label" for="mailSubject">Subject</label>
                             <input type="text" id="mailSubject" maxlength="200" />
+                            <button type="button" class="chip subject-ideas-btn" id="subjectIdeasBtn" title="Generate 3 AI subject line options">✨ 3 ideas</button>
                         </div>
+                        <div class="subject-ideas-tray" id="subjectIdeasTray" hidden></div>
                         <div class="mail-body-wrap" id="mailBodyWrap">
                             <label for="mailBody" class="sr-only">Message</label>
                             <textarea id="mailBody" class="mail-body" maxlength="20000"></textarea>
@@ -434,6 +477,14 @@
                                 <span class="spinner"></span>
                                 <span>Rewriting your email…</span>
                             </div>
+                        </div>
+                        <div class="polish-bar" id="polishBar" aria-label="1-click email polish">
+                            <span class="polish-label">Polish:</span>
+                            <button type="button" class="chip polish-chip" data-polish="shorter">Shorter</button>
+                            <button type="button" class="chip polish-chip" data-polish="confident">More confident</button>
+                            <button type="button" class="chip polish-chip" data-polish="friendlier">Friendlier</button>
+                            <button type="button" class="chip polish-chip" data-polish="grammar">Fix grammar</button>
+                            <button type="button" class="chip polish-chip" data-polish="casual">Less formal</button>
                         </div>
                         <div class="mail-meta-bar">
                             <span class="mail-counts" id="mailCounts">0 words · 0 chars</span>
@@ -460,8 +511,16 @@
                                 <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></svg>
                                 <span id="attachmentName">No resume on file</span>
                             </label>
+                            <select id="composeResumeSelect" class="resume-select" hidden aria-label="Choose which resume to attach"></select>
                             <button type="button" class="link-btn" id="changeResumeBtn">Upload resume</button>
                             <input type="file" id="composeResumeInput" accept=".pdf,.docx" hidden />
+                            <select id="followUpDays" class="followup-select" title="Follow-up reminder after sending">
+                                <option value="0">No reminder</option>
+                                <option value="3">Remind in 3d</option>
+                                <option value="5" selected>Remind in 5d</option>
+                                <option value="7">Remind in 7d</option>
+                                <option value="14">Remind in 14d</option>
+                            </select>
                         </div>
 
                         <div class="notice" id="composeNotice" role="status" aria-live="polite" hidden></div>
@@ -482,7 +541,8 @@
                             </button>
                         </div>
                         <div class="mail-more">
-                            <button type="button" class="link-btn" id="followUpBtn">Write a follow-up</button>
+                            <button type="button" class="link-btn" id="followUpBtn">Follow-up sequence</button>
+                            <button type="button" class="link-btn" id="saveTemplateBtn">★ Save template</button>
                             <button type="button" class="link-btn" id="useInBatchBtn">Use in bulk send</button>
                         </div>
                     </div>
@@ -513,20 +573,29 @@
             <div class="toolbar">
                 <div class="segmented" role="radiogroup" aria-label="Filter by status" id="historyFilter">
                     <label><input type="radio" name="historyFilter" value="all" checked /><span>All</span></label>
+                    <label><input type="radio" name="historyFilter" value="due" /><span>Due</span></label>
                     <label><input type="radio" name="historyFilter" value="draft" /><span>Drafts</span></label>
                     <label><input type="radio" name="historyFilter" value="sent" /><span>Sent</span></label>
                     <label><input type="radio" name="historyFilter" value="failed" /><span>Failed</span></label>
                 </div>
-                <label class="search">
-                    <span class="sr-only">Search history</span>
-                    <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-                    <input type="search" id="historySearch" placeholder="Search recipient, company, subject" />
-                </label>
+                <div class="toolbar-right">
+                    <div class="segmented" role="radiogroup" aria-label="History view mode" id="historyViewMode">
+                        <label><input type="radio" name="historyViewMode" value="list" checked /><span>List</span></label>
+                        <label><input type="radio" name="historyViewMode" value="board" /><span>Board</span></label>
+                    </div>
+                    <label class="search">
+                        <span class="sr-only">Search history</span>
+                        <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+                        <input type="search" id="historySearch" placeholder="Search recipient, company, subject" />
+                    </label>
+                </div>
             </div>
 
-            <div class="card history-card">
+            <div class="card history-card" id="historyListWrap">
                 <div class="history-list" id="activityList" aria-live="polite"></div>
             </div>
+
+            <div class="kanban-board" id="historyBoardWrap" hidden aria-label="Application tracker board"></div>
         </section>
 
         <!-- ============ BULK SEND (WITH AI WRITER) ============ -->
@@ -645,6 +714,7 @@
                         <fieldset class="field attach-choice">
                             <legend class="label">Attachment</legend>
                             <label class="radio"><input type="radio" name="batchAttach" value="profile" checked /> <span>My profile resume <em id="batchProfileResume"></em></span></label>
+                            <select id="batchResumeSelect" class="resume-select" hidden aria-label="Choose which resume to attach in bulk"></select>
                             <label class="radio"><input type="radio" name="batchAttach" value="upload" /> <span>Upload a different file</span></label>
                             <input type="file" id="resumeFile" accept=".pdf,.docx" hidden />
                             <label class="radio"><input type="radio" name="batchAttach" value="none" /> <span>No attachment</span></label>
@@ -658,6 +728,8 @@
                         </div>
 
                         <div class="form-actions">
+                            <button type="button" class="btn btn-quiet" id="batchLoadTemplateBtn">Templates</button>
+                            <button type="button" class="btn btn-quiet" id="batchSaveTemplateBtn">★ Save template</button>
                             <button type="button" class="btn btn-quiet" id="clearBtn">Clear</button>
                             <button type="submit" class="btn btn-primary" id="sendBtn">Send batch</button>
                         </div>
@@ -728,7 +800,19 @@ sarah@startup.io,Sarah</pre>
                     </div>
                 </section>
                 <section class="form-section">
-                    <h2>Resume file</h2>
+                    <h2>Reply assistant details <span class="optional">used when replying to recruiters</span></h2>
+                    <div class="field-row">
+                        <div class="field"><label for="pfLocation">Location</label><input type="text" id="pfLocation" maxlength="120" placeholder="Pune / Remote" /></div>
+                        <div class="field"><label for="pfNotice">Notice period</label><input type="text" id="pfNotice" maxlength="80" placeholder="Immediate / 30 days" /></div>
+                    </div>
+                    <div class="field-row">
+                        <div class="field"><label for="pfCurrentCtc">Current CTC</label><input type="text" id="pfCurrentCtc" maxlength="80" placeholder="Optional" /></div>
+                        <div class="field"><label for="pfExpectedCtc">Expected CTC</label><input type="text" id="pfExpectedCtc" maxlength="80" placeholder="Optional" /></div>
+                    </div>
+                    <div class="field"><label for="pfAvailability">Interview availability</label><input type="text" id="pfAvailability" maxlength="160" placeholder="Weekdays 11 AM - 6 PM IST" /></div>
+                </section>
+                <section class="form-section">
+                    <h2>Resumes <span class="optional">upload role-specific PDFs/DOCX</span></h2>
                     <div class="dropzone" id="profileResumeZone" role="button" tabindex="0">
                         <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></svg>
                         <div>
@@ -738,6 +822,12 @@ sarah@startup.io,Sarah</pre>
                         <button type="button" class="link-btn" id="profileResumeRemove" hidden>Remove</button>
                         <input type="file" id="profileResumeInput" accept=".pdf,.docx" hidden />
                     </div>
+                    <div class="named-resume-add">
+                        <input type="text" id="namedResumeLabel" maxlength="60" placeholder="Label (e.g. Backend Resume, Data Analyst CV)" />
+                        <button type="button" class="btn btn-quiet" id="addNamedResumeBtn">+ Add version</button>
+                        <input type="file" id="namedResumeInput" accept=".pdf,.docx" hidden />
+                    </div>
+                    <div class="resume-list" id="resumeList"></div>
                 </section>
                 <div class="notice" id="profileNotice" role="status" aria-live="polite" hidden></div>
                 <div class="form-actions sticky-actions">
@@ -813,9 +903,85 @@ sarah@startup.io,Sarah</pre>
     <span class="pill" id="historyDialogStatus"></span>
     <h2 id="historyDialogTitle"></h2>
     <dl class="meta-list" id="historyDialogMeta"></dl>
+    <div class="crm-row">
+        <div class="field"><label for="crmStage">Stage</label>
+            <select id="crmStage">
+                <option value="">None</option>
+                <option value="applied">Applied</option>
+                <option value="replied">Replied</option>
+                <option value="interview">Interview</option>
+                <option value="offer">Offer</option>
+                <option value="rejected">Rejected</option>
+            </select>
+        </div>
+        <div class="field"><label for="crmFollowUp">Follow-up date</label><input type="date" id="crmFollowUp" /></div>
+        <div class="field"><label for="crmNotes">Notes</label><input type="text" id="crmNotes" maxlength="2000" placeholder="Quick note…" /></div>
+    </div>
     <pre class="email-preview" id="historyDialogBody"></pre>
     <div class="notice error" id="historyDialogError" hidden></div>
     <div class="form-actions" id="historyDialogActions"></div>
+</dialog>
+
+<dialog class="modal modal-wide" id="followupDialog" aria-labelledby="followupDialogTitle">
+    <form method="dialog" class="modal-close"><button class="icon-btn" aria-label="Close"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button></form>
+    <h2 id="followupDialogTitle">Follow-up sequence</h2>
+    <p class="modal-sub">Pick a stage — smooth, polite AI follow-ups that never sound pushy.</p>
+    <div class="seq-timeline" id="seqTimeline">
+        <button type="button" class="seq-step active" data-seq-step="1">
+            <span class="seq-dot">1</span>
+            <strong>Day 3 Bump</strong>
+            <small>Gentle reminder</small>
+        </button>
+        <div class="seq-line"></div>
+        <button type="button" class="seq-step" data-seq-step="2">
+            <span class="seq-dot">2</span>
+            <strong>Day 7 Value-add</strong>
+            <small>Highlight skill</small>
+        </button>
+        <div class="seq-line"></div>
+        <button type="button" class="seq-step" data-seq-step="3">
+            <span class="seq-dot">3</span>
+            <strong>Polite Closing</strong>
+            <small>Leave door open</small>
+        </button>
+    </div>
+    <div class="seq-preview-card" id="seqPreviewCard">
+        <div class="seq-loading" id="seqLoading" hidden><span class="spinner"></span><span>Writing follow-up…</span></div>
+        <strong id="seqSubject">Click a step above to generate</strong>
+        <pre id="seqBody"></pre>
+    </div>
+    <div class="form-actions">
+        <button type="button" class="btn btn-quiet" id="seqRegenBtn">Regenerate</button>
+        <button type="button" class="btn btn-primary" id="seqUseBtn" disabled>Use this follow-up</button>
+    </div>
+</dialog>
+
+<dialog class="modal" id="replyDialog" aria-labelledby="replyDialogTitle">
+    <form method="dialog" class="modal-close"><button class="icon-btn" aria-label="Close"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button></form>
+    <h2 id="replyDialogTitle">AI reply assistant</h2>
+    <p class="modal-sub">Paste the recruiter's reply. Uses your saved location, notice period, CTC &amp; availability.</p>
+    <div class="field">
+        <label for="replyInput">Recruiter's message</label>
+        <textarea id="replyInput" rows="5" maxlength="6000" placeholder="e.g. Hi Saif, can you share your current CTC, expected CTC, notice period, and interview availability?"></textarea>
+    </div>
+    <div class="field">
+        <label for="replyStyle">Tone</label>
+        <select id="replyStyle">
+            <option value="professional">Professional</option>
+            <option value="friendly">Friendly</option>
+            <option value="concise">Concise</option>
+            <option value="formal">Formal</option>
+        </select>
+    </div>
+    <div class="notice" id="replyNotice" role="alert" hidden></div>
+    <button type="button" class="btn btn-primary btn-block" id="replyGenerateBtn">Draft reply</button>
+</dialog>
+
+<dialog class="modal modal-wide" id="templatesDialog" aria-labelledby="templatesDialogTitle">
+    <form method="dialog" class="modal-close"><button class="icon-btn" aria-label="Close"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button></form>
+    <h2 id="templatesDialogTitle">Saved templates</h2>
+    <p class="modal-sub">Load any saved email into Compose or Bulk send in one click.</p>
+    <div class="templates-grid" id="templatesList"></div>
 </dialog>
 
 <dialog class="modal modal-confirm" id="confirmDialog" aria-labelledby="confirmDialogTitle">

@@ -1331,3 +1331,340 @@ input.needs-attention, textarea.needs-attention {
 @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* ========== NEW FEATURES & VIVID ANIMATIONS ========== */
+
+@keyframes glow-pulse {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(91, 91, 246, 0.25), var(--shadow); }
+    50% { box-shadow: 0 0 0 8px rgba(91, 91, 246, 0), var(--shadow-hover); }
+}
+@keyframes card-pop {
+    from { opacity: 0; transform: translateY(10px) scale(0.97); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes seq-slide {
+    from { opacity: 0; transform: translateX(14px); }
+    to { opacity: 1; transform: translateX(0); }
+}
+@keyframes bar-grow {
+    from { transform: scaleY(0.08); opacity: 0.4; }
+    to { transform: scaleY(1); opacity: 1; }
+}
+@keyframes chip-shimmer {
+    0% { background-position: -200% 0; }
+    100% { background-position: 200% 0; }
+}
+
+/* Home Follow-up Due Alert (Animated Pulse) */
+.followup-alert-card {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 16px 20px;
+    margin-bottom: 18px;
+    border-color: var(--accent);
+    background: linear-gradient(135deg, var(--accent-soft), var(--surface));
+    animation: glow-pulse 2.4s ease-in-out infinite, card-pop 0.35s ease-out;
+}
+.followup-alert-icon {
+    display: grid;
+    place-items: center;
+    width: 42px; height: 42px;
+    border-radius: 12px;
+    background: var(--accent-grad);
+    color: white;
+    flex: 0 0 auto;
+}
+.followup-alert-copy { display: grid; gap: 2px; flex: 1; min-width: 0; }
+.followup-alert-copy span { color: var(--ink-2); font-size: 13px; }
+
+/* Home 7-day Mini Chart */
+.chart-card { padding: 18px 22px; margin-bottom: 18px; }
+.mini-chart {
+    display: grid;
+    grid-template-columns: repeat(7, 1fr);
+    align-items: end;
+    gap: 10px;
+    height: 110px;
+    padding-top: 10px;
+}
+.chart-col {
+    display: grid;
+    grid-template-rows: 1fr auto;
+    align-items: end;
+    justify-items: center;
+    gap: 6px;
+    height: 100%;
+}
+.chart-bar-wrap { display: flex; align-items: flex-end; justify-content: center; width: 100%; height: 100%; position: relative; }
+.chart-bar {
+    width: min(38px, 75%);
+    min-height: 6px;
+    border-radius: 8px 8px 4px 4px;
+    background: var(--accent-grad);
+    transform-origin: bottom;
+    animation: bar-grow 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
+    transition: height 0.35s ease, filter 0.15s;
+}
+.chart-bar.empty { background: var(--surface-3); }
+.chart-bar:hover { filter: brightness(1.12); }
+.chart-label { font-size: 11.5px; color: var(--ink-3); font-weight: 600; }
+
+/* #1 Job-Fit Ring Card */
+.fit-card {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 14px;
+    margin-bottom: 14px;
+    border-radius: 14px;
+    border: 1px solid var(--info-border);
+    background: var(--surface-2);
+    animation: card-pop 0.32s ease-out;
+}
+.fit-ring {
+    --pct: 0;
+    --ring-color: var(--accent);
+    display: grid;
+    place-items: center;
+    width: 60px; height: 60px;
+    border-radius: 50%;
+    background: conic-gradient(var(--ring-color) calc(var(--pct) * 1%), var(--surface-3) 0);
+    position: relative;
+    transition: background 0.6s ease;
+    flex: 0 0 auto;
+}
+.fit-ring::before {
+    content: "";
+    position: absolute;
+    inset: 6px;
+    border-radius: 50%;
+    background: var(--surface);
+}
+.fit-ring span { position: relative; z-index: 1; font: 800 14px/1 var(--display); color: var(--ink); }
+.fit-copy { display: grid; gap: 4px; flex: 1; min-width: 0; }
+.fit-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.fit-tags { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 2px; }
+
+/* #3 Subject Line Ideas Tray */
+.subject-line { position: relative; }
+.subject-ideas-btn { flex: 0 0 auto; margin-left: 6px; }
+.subject-ideas-tray {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 7px;
+    padding: 10px 20px;
+    border-bottom: 1px solid var(--line);
+    background: var(--surface-2);
+    animation: card-pop 0.22s ease-out;
+}
+.subject-idea-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 11px;
+    border-radius: 10px;
+    border: 1px solid var(--info-border);
+    background: var(--surface);
+    color: var(--ink);
+    font: 550 12.5px/1.3 var(--font);
+    cursor: pointer;
+    transition: transform 0.14s, border-color 0.14s, background 0.14s;
+}
+.subject-idea-chip:hover { transform: translateY(-1px); border-color: var(--accent); background: var(--accent-soft); }
+.subject-idea-chip em { font-style: normal; font-size: 11px; font-weight: 700; color: var(--accent-2); text-transform: uppercase; }
+
+/* #2 1-Click Polish Chips */
+.polish-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    padding: 10px 20px;
+    border-top: 1px solid var(--line);
+    background: var(--surface-2);
+}
+.polish-label { font-size: 12px; font-weight: 700; color: var(--ink-3); margin-right: 4px; }
+.polish-chip.busy {
+    background: linear-gradient(90deg, var(--accent-soft), var(--surface), var(--accent-soft));
+    background-size: 200% 100%;
+    animation: chip-shimmer 1.1s linear infinite;
+    border-color: var(--accent);
+    color: var(--accent-2);
+}
+
+/* #10 Multi-resume selector */
+.resume-select, .followup-select {
+    width: auto;
+    height: 32px;
+    padding: 0 10px;
+    border-radius: 9px;
+    font-size: 12.5px;
+}
+.followup-select { margin-left: auto; }
+.named-resume-add { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.named-resume-add input[type="text"] { flex: 1 1 200px; }
+.resume-list { display: grid; gap: 8px; margin-top: 12px; }
+.resume-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 10px 12px;
+    border-radius: 12px;
+    border: 1px solid var(--line);
+    background: var(--surface-2);
+    animation: card-pop 0.2s ease-out;
+}
+.resume-item-info { display: grid; min-width: 0; }
+.resume-item-info strong { font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.resume-item-info span { font-size: 12px; color: var(--ink-3); }
+.resume-item-actions { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; }
+
+/* #5 Animated Follow-up Sequence Modal */
+.seq-timeline {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin: 0 0 18px;
+}
+.seq-line { flex: 1; height: 2px; background: var(--line-2); border-radius: 2px; }
+.seq-step {
+    display: grid;
+    justify-items: center;
+    gap: 4px;
+    padding: 10px 12px;
+    border-radius: 14px;
+    border: 1.5px solid var(--line);
+    background: var(--surface-2);
+    color: var(--ink-2);
+    cursor: pointer;
+    min-width: 118px;
+    transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.2s, background 0.2s, box-shadow 0.2s;
+}
+.seq-step:hover { transform: translateY(-2px); border-color: var(--accent); }
+.seq-step.active {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+    color: var(--accent-2);
+    box-shadow: 0 8px 20px -10px rgba(91, 91, 246, 0.45);
+    transform: translateY(-2px);
+}
+.seq-dot {
+    display: grid;
+    place-items: center;
+    width: 28px; height: 28px;
+    border-radius: 50%;
+    background: var(--surface-3);
+    font: 800 13px/1 var(--display);
+    transition: background 0.2s, color 0.2s, transform 0.25s;
+}
+.seq-step.active .seq-dot { background: var(--accent-grad); color: white; transform: scale(1.1); }
+.seq-step strong { font-size: 13px; }
+.seq-step small { font-size: 11.5px; color: var(--ink-3); }
+
+.seq-preview-card {
+    position: relative;
+    padding: 16px;
+    margin-bottom: 16px;
+    border-radius: 14px;
+    border: 1px solid var(--line);
+    background: var(--surface-2);
+    min-height: 180px;
+}
+.seq-preview-card.animate { animation: seq-slide 0.32s cubic-bezier(0.22, 1, 0.36, 1); }
+.seq-preview-card strong { display: block; margin-bottom: 10px; font-size: 14.5px; }
+.seq-preview-card pre { margin: 0; white-space: pre-wrap; word-break: break-word; font: 13.5px/1.6 var(--font); color: var(--ink-2); }
+.seq-loading {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    border-radius: 14px;
+    background: color-mix(in srgb, var(--surface) 82%, transparent);
+    backdrop-filter: blur(2px);
+    font-weight: 650;
+}
+
+/* #8 Kanban Application Tracker Board */
+.toolbar-right { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.kanban-board {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(210px, 1fr));
+    gap: 12px;
+    overflow-x: auto;
+    padding-bottom: 8px;
+}
+.kanban-col {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-height: 220px;
+    padding: 12px;
+    border-radius: 14px;
+    border: 1px solid var(--line);
+    background: var(--surface-2);
+}
+.kanban-col-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--ink-2);
+    padding: 0 2px 4px;
+}
+.kanban-card {
+    display: grid;
+    gap: 6px;
+    padding: 12px;
+    border-radius: 12px;
+    border: 1px solid var(--line);
+    background: var(--surface);
+    box-shadow: var(--shadow);
+    animation: card-pop 0.24s ease-out;
+    transition: transform 0.16s, border-color 0.16s;
+}
+.kanban-card:hover { transform: translateY(-2px); border-color: var(--info-border); }
+.kanban-card strong { font-size: 13.5px; line-height: 1.3; }
+.kanban-card small { font-size: 12px; color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kanban-card-actions { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-top: 2px; }
+.crm-row {
+    display: grid;
+    grid-template-columns: 140px 155px minmax(0, 1fr);
+    gap: 10px;
+    padding: 12px;
+    margin-bottom: 14px;
+    border-radius: 12px;
+    background: var(--surface-2);
+    border: 1px solid var(--line);
+}
+.crm-row .field { margin-bottom: 0; }
+
+/* #9 Templates Library Grid */
+.templates-grid { display: grid; gap: 10px; max-height: 56vh; overflow: auto; }
+.template-card {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 14px;
+    border-radius: 12px;
+    border: 1px solid var(--line);
+    background: var(--surface-2);
+    animation: card-pop 0.2s ease-out;
+}
+.template-card-copy { display: grid; gap: 3px; min-width: 0; flex: 1; }
+.template-card-copy strong { font-size: 14px; }
+.template-card-copy small { font-size: 12.5px; color: var(--ink-2); }
+.template-card-actions { display: flex; gap: 6px; flex: 0 0 auto; }
+
+@media (max-width: 720px) {
+    .seq-timeline { flex-direction: column; align-items: stretch; }
+    .seq-line { display: none; }
+    .crm-row { grid-template-columns: 1fr; }
+    .followup-alert-card { flex-direction: column; align-items: flex-start; }
+}
