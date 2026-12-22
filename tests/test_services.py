@@ -125,6 +125,37 @@ def test_ai_status_endpoint_and_probe(client, monkeypatch):
     assert failed["status"] == "error"
     assert failed["code"] == "api_key_invalid"
     assert "test-secret-key-999" not in json.dumps(failed)
+    assert "tokenUsage" in failed
+
+
+def test_token_saving_cache_cap_and_low_cost_thinking(monkeypatch, captured):
+    monkeypatch.undo()
+    monkeypatch.setattr(ai.requests, "post", captured)
+    monkeypatch.setenv("AI_PROVIDER", "gemini")
+    monkeypatch.setenv("GEMINI_API_KEY", "gk")
+    ai._response_cache.clear()
+    before_hits = ai._usage_stats["cacheHits"]
+    captured.responses.append(FakeResponse({
+        "candidates": [{"content": {"parts": [{"text": '{"score": 90}'}]}}],
+        "usageMetadata": {"promptTokenCount": 120, "candidatesTokenCount": 18, "totalTokenCount": 138},
+    }))
+    req = StructuredRequest(
+        system="Sys   line\n\n\n\nextra",
+        prompt="Prompt   here",
+        schema={"type": "object", "properties": {}, "required": []},
+        schema_name="token_test",
+        max_output_tokens=320,
+        low_cost=True,
+    )
+    first, provider1 = ai.generate_json(req)
+    second, provider2 = ai.generate_json(req)
+    assert first == second == {"score": 90}
+    assert provider1 == provider2 == "gemini"
+    assert len(captured) == 1  # second call served 100% from SHA-256 cache (0 API tokens!)
+    cfg = captured[0][1]["json"]["generationConfig"]
+    assert cfg["maxOutputTokens"] == 320
+    assert cfg["thinkingConfig"] == {"thinkingBudget": 0}
+    assert ai._usage_stats["cacheHits"] == before_hits + 1
 
 
 def test_openai_request_uses_strict_json_schema(monkeypatch, captured):
