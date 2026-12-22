@@ -1,5 +1,6 @@
 // Bulk send: AI outreach writer + CSV personalization + streaming send from connected Gmail.
 import { $, EMAIL_RE, api, confirmDialog, el, hideNotice, setBusy, showNotice, toast } from "./util.js";
+import { burstConfetti, typeReveal } from "./motion.js";
 import { currentProfile, onProfileChange } from "./profile.js";
 import { openGmailDialog, refreshGmail } from "./gmail.js";
 
@@ -213,8 +214,12 @@ async function generateBulkEmail() {
         });
         const draft = data.draft;
         $("subject").value = draft.subject || "";
-        $("message").value = draft.body || "";
-        renderSamplePreview();
+        typeReveal($("message"), draft.body || "", {
+            durationMs: 460,
+            isTextarea: true,
+            onStep: renderSamplePreview,
+            onDone: renderSamplePreview,
+        });
 
         if (modePill) {
             modePill.hidden = false;
@@ -283,6 +288,7 @@ async function sendBatch(event) {
         const done = await readProgress(response);
         if (done) {
             const failed = done.failed ? `, ${done.failed} failed` : "";
+            if (!done.failed && done.count > 0) burstConfetti(button, { count: 24 });
             showNotice(result, done.failed ? "warn" : "success", `Done. ${done.count} of ${done.total} emails sent${failed}.`);
             toast(done.failed ? "info" : "success", `Batch finished: ${done.count} sent${failed}.`);
         }

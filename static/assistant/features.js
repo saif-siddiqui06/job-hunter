@@ -2,6 +2,7 @@
 // Saved templates library, Multiple resumes picker, and Home 7-day outreach chart.
 import { $, api, confirmDialog, el, hideNotice, setBusy, showNotice, toast } from "./util.js";
 import { currentProfile, loadProfile, onProfileChange } from "./profile.js";
+import { staggerChildren, typeReveal } from "./motion.js";
 
 let composerHooks = {
     applyDraft: () => {},
@@ -9,6 +10,7 @@ let composerHooks = {
     refreshAiStatus: () => {},
 };
 let activeSeqStep = 1;
+let prevSeqStep = 1;
 let seqDraft = null;
 let templateTarget = "compose";
 
@@ -172,10 +174,16 @@ function initReplyDialog() {
 // ---- #5 Animated Follow-up Sequence Modal ----
 
 async function generateSequenceStep(step) {
+    const dir = step >= prevSeqStep ? "slide-forward" : "slide-back";
+    prevSeqStep = activeSeqStep;
     activeSeqStep = step;
     document.querySelectorAll("[data-seq-step]").forEach((btn) => {
-        btn.classList.toggle("active", Number(btn.dataset.seqStep) === step);
+        const s = Number(btn.dataset.seqStep);
+        btn.classList.toggle("active", s === step);
+        btn.classList.toggle("completed", s < step);
     });
+    if ($("seqLine1")) $("seqLine1").classList.toggle("filled", step >= 2);
+    if ($("seqLine2")) $("seqLine2").classList.toggle("filled", step >= 3);
     const card = $("seqPreviewCard");
     const loading = $("seqLoading");
     const useBtn = $("seqUseBtn");
@@ -193,10 +201,10 @@ async function generateSequenceStep(step) {
         });
         seqDraft = data;
         $("seqSubject").textContent = data.subject || "Follow-up";
-        $("seqBody").textContent = data.body || "";
-        card.classList.remove("animate");
+        card.classList.remove("animate", "slide-forward", "slide-back");
         void card.offsetWidth;
-        card.classList.add("animate");
+        card.classList.add(dir);
+        typeReveal($("seqBody"), data.body || "", { durationMs: 420, isTextarea: false });
         useBtn.disabled = false;
         composerHooks.refreshAiStatus();
     } catch (error) {
@@ -278,6 +286,7 @@ async function openTemplates(target = "compose") {
                 ),
             ),
         );
+        staggerChildren(list, 35);
     } catch (error) {
         list.replaceChildren(el("p", { className: "muted-note", text: error.message }));
     }

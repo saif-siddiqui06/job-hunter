@@ -10,6 +10,7 @@ import { initHistory, isFollowUpDue, loadHistory, onHistoryChange } from "./hist
 import { initBatch } from "./batch.js";
 import { initSetup } from "./setup.js";
 import { initFeatures, openFollowupSequence, renderHomeChart, runJobFit, syncResumeSelectors } from "./features.js";
+import { animateCounter, initSpotlight, staggerChildren, transitionTheme } from "./motion.js";
 
 const STEPS = ["input", "compose"];
 const PROFILE_WEIGHTS = { fullName: 20, experience: 20, resume: 15, skills: 10, headline: 10, email: 5, phone: 5, linkedinUrl: 10, portfolioUrl: 5 };
@@ -44,11 +45,26 @@ function applyTheme(theme) {
     }
 }
 
+function moveNavIndicator() {
+    const indicator = $("navIndicator");
+    const active = document.querySelector("#mainNav .nav-item.active");
+    if (!indicator || !active || window.innerWidth <= 860) {
+        if (indicator) indicator.style.opacity = "0";
+        return;
+    }
+    indicator.style.opacity = "1";
+    indicator.style.height = `${active.offsetHeight}px`;
+    indicator.style.transform = `translateY(${active.offsetTop}px)`;
+}
+
 function initTheme() {
     const current = document.documentElement.dataset.theme === "dark" ? "dark" : "light";
     applyTheme(current);
     document.querySelectorAll("[data-theme-choice]").forEach((btn) => {
-        btn.addEventListener("click", () => applyTheme(btn.dataset.themeChoice));
+        btn.addEventListener("click", () => {
+            if (document.documentElement.dataset.theme === btn.dataset.themeChoice) return;
+            transitionTheme(() => applyTheme(btn.dataset.themeChoice), btn);
+        });
     });
 }
 
@@ -184,9 +200,9 @@ function renderHomeHistory(records) {
     const weekAgo = Date.now() - WEEK_MS;
     const thisWeek = sent.filter((r) => new Date(r.sent_at || r.updated_at).getTime() > weekAgo).length;
 
-    if ($("homeStatSent")) $("homeStatSent").textContent = sent.length;
+    animateCounter($("homeStatSent"), sent.length);
     if ($("homeStatWeek")) $("homeStatWeek").textContent = `${thisWeek} this week`;
-    if ($("homeStatDraft")) $("homeStatDraft").textContent = drafts.length;
+    animateCounter($("homeStatDraft"), drafts.length);
 
     const dueCount = records.filter(isFollowUpDue).length;
     const dueCard = $("homeFollowupCard");
@@ -246,6 +262,7 @@ function renderHomeHistory(records) {
             );
         }),
     );
+    staggerChildren(list, 40);
 }
 
 function renderSourcePeek(label) {
@@ -464,6 +481,9 @@ function acceptsPastedImage(event) {
 
 initTheme();
 initShell();
+initSpotlight();
+requestAnimationFrame(moveNavIndicator);
+window.addEventListener("resize", moveNavIndicator);
 initComposer(state, { generate, newEmail, refreshAiStatus, openFollowupSequence });
 initInput({ onAnalyze: extractAndWrite, acceptsPastedImage });
 initReview();
@@ -550,6 +570,7 @@ $("reviewCard").addEventListener("keydown", (event) => {
     }
 });
 onViewChange((view) => {
+    requestAnimationFrame(moveNavIndicator);
     if (view === "history" || view === "home") loadHistory();
 });
 api("/api/auth/me").then((data) => { $("accountName").textContent = data.username || ""; }).catch(() => undefined);

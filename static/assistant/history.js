@@ -1,5 +1,6 @@
 // History view + Kanban Tracker Board + Follow-up due filter + CRM details.
 import { $, api, confirmDialog, el, formatTime, newRequestKey, setBusy, timeAgo, toast } from "./util.js";
+import { animateCounter, burstConfetti, staggerChildren } from "./motion.js";
 
 const SOURCE_LABELS = { screenshot: "From a screenshot", clipboard: "From pasted text" };
 const STATUS_LABELS = { draft: "Draft", queued: "Queued", sent: "Sent", failed: "Not sent", sending: "Sending", "follow-up": "Follow-up" };
@@ -37,10 +38,10 @@ function renderStats() {
     const weekAgo = Date.now() - WEEK_MS;
     const dueCount = records.filter(isFollowUpDue).length;
     const queued = records.filter((r) => statusOf(r) === "queued");
-    $("statSent").textContent = count("sent");
-    $("statDraft").textContent = count("draft") + count("follow-up") + queued.length;
-    $("statFailed").textContent = count("failed");
-    $("statWeek").textContent = records.filter((r) => statusOf(r) === "sent" && new Date(r.sent_at || r.updated_at).getTime() > weekAgo).length;
+    animateCounter($("statSent"), count("sent"));
+    animateCounter($("statDraft"), count("draft") + count("follow-up") + queued.length);
+    animateCounter($("statFailed"), count("failed"));
+    animateCounter($("statWeek"), records.filter((r) => statusOf(r) === "sent" && new Date(r.sent_at || r.updated_at).getTime() > weekAgo).length);
 
     const qBanner = $("historyQueueBanner");
     if (qBanner) {
@@ -144,10 +145,13 @@ function renderRow(record) {
     );
 }
 
-async function moveStage(record, nextStage) {
+async function moveStage(record, nextStage, sourceBtn) {
     try {
         const data = await api(`/api/update-activity/${encodeURIComponent(record.id)}`, { method: "PATCH", json: { stage: nextStage } });
         records = data.activities || records;
+        if (nextStage === "interview" || nextStage === "offer") {
+            burstConfetti(sourceBtn || $("historyBoardWrap"), { count: nextStage === "offer" ? 28 : 16 });
+        }
         render();
         toast("success", `Moved to ${STAGE_LABELS[nextStage]}.`);
     } catch (error) {
@@ -178,11 +182,11 @@ function renderBoard(visible) {
                                 "div",
                                 { className: "kanban-card-actions" },
                                 idx > 0
-                                    ? el("button", { type: "button", className: "chip", text: "‹", title: `Move to ${STAGES[idx - 1].label}`, onClick: () => moveStage(record, STAGES[idx - 1].id) })
+                                    ? el("button", { type: "button", className: "chip", text: "‹", title: `Move to ${STAGES[idx - 1].label}`, onClick: (e) => moveStage(record, STAGES[idx - 1].id, e.currentTarget) })
                                     : el("span"),
                                 el("button", { type: "button", className: "link-btn", text: "View", onClick: () => openDetail(record) }),
                                 idx < STAGES.length - 1
-                                    ? el("button", { type: "button", className: "chip", text: "›", title: `Move to ${STAGES[idx + 1].label}`, onClick: () => moveStage(record, STAGES[idx + 1].id) })
+                                    ? el("button", { type: "button", className: "chip", text: "›", title: `Move to ${STAGES[idx + 1].label}`, onClick: (e) => moveStage(record, STAGES[idx + 1].id, e.currentTarget) })
                                     : el("span"),
                             ),
                         ),
@@ -212,7 +216,10 @@ function render() {
     if ($("historyListWrap")) $("historyListWrap").hidden = isBoard;
     if ($("historyBoardWrap")) $("historyBoardWrap").hidden = !isBoard;
     if (isBoard) renderBoard(visible);
-    else $("activityList").replaceChildren(...(visible.length ? visible.map(renderRow) : [renderEmpty()]));
+    else {
+        $("activityList").replaceChildren(...(visible.length ? visible.map(renderRow) : [renderEmpty()]));
+        if (visible.length) staggerChildren($("activityList"), 30, 14);
+    }
     changeListeners.forEach((listener) => listener(records));
 }
 
