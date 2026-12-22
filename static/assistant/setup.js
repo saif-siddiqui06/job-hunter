@@ -1,4 +1,4 @@
-// "Get ready to send" checklist on the Compose start screen.
+// Setup banner on Home: stays visible only until Gmail, Profile, and Resume are complete.
 import { $ } from "./util.js";
 import { currentProfile, onProfileChange } from "./profile.js";
 import { gmailStatus, onGmailChange, openGmailDialog } from "./gmail.js";
@@ -12,16 +12,18 @@ function render() {
     };
     let done = 0;
     for (const [id, complete] of Object.entries(steps)) {
-        $(id).classList.toggle("done", complete);
+        const node = $(id);
+        if (node) node.classList.toggle("done", complete);
         done += complete ? 1 : 0;
     }
     const total = Object.keys(steps).length;
-    $("setupCount").textContent = done === total ? "All set" : `${done} of ${total} done`;
-    $("setupCard").classList.toggle("complete", done === total);
+    const card = $("setupCard");
+    if (card) card.hidden = done === total;
+    if ($("setupCount")) $("setupCount").textContent = `${done} of ${total} done`;
 }
 
 export function initSetup() {
-    $("setupGmailBtn").addEventListener("click", openGmailDialog);
+    if ($("setupGmailBtn")) $("setupGmailBtn").addEventListener("click", openGmailDialog);
     onProfileChange(render);
     onGmailChange(render);
     render();

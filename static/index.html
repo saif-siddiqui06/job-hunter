@@ -4,10 +4,10 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Apply Rocket</title>
-    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%235b5bf6'/%3E%3Cstop offset='100%25' stop-color='%239333ea'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='32' height='32' rx='9' fill='url(%23g)'/%3E%3Cpath d='M11 21c-1.5 1.5-2 4-2 4s2.5-.5 4-2M13 18l1.5 1.5M18.5 8.5C21 8 24 8.5 24 8.5s.5 3 0 5.5L17 21l-5-5z' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23111114'/%3E%3Cpath d='M11 21c-1.5 1.5-2 4-2 4s2.5-.5 4-2M13 18l1.5 1.5M18.5 8.5C21 8 24 8.5 24 8.5s.5 3 0 5.5L17 21l-5-5z' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
     <script>
         try {
             const saved = localStorage.getItem("applyRocketTheme");
@@ -26,19 +26,25 @@
             <span class="brand-name">Apply Rocket</span>
         </a>
 
-        <nav class="nav" aria-label="Main">
+        <button type="button" class="cmd-trigger" id="cmdTrigger" title="Command palette (Ctrl+K)">
+            <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            <span>Quick search…</span>
+            <kbd>Ctrl K</kbd>
+        </button>
+
+        <nav class="nav" id="mainNav" aria-label="Main">
+            <span class="nav-indicator" id="navIndicator" aria-hidden="true"></span>
             <a class="nav-item" href="#home" data-view="home">
                 <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20h14V9.5"/></svg>
                 <span>Home</span>
             </a>
             <a class="nav-item" href="#compose" data-view="compose">
-                <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.9 4.6 4.6 1.9-4.6 1.9L12 16l-1.9-4.6-4.6-1.9 4.6-1.9z"/><path d="M19 15l.8 1.9 1.9.8-1.9.8-.8 1.9-.8-1.9-1.9-.8 1.9-.8z"/></svg>
+                <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.9 4.6 4.6 1.9-4.6 1.9L12 16l-1.9-4.6-4.6-1.9 4.6-1.9z"/></svg>
                 <span>Compose</span>
             </a>
             <a class="nav-item" href="#batch" data-view="batch">
                 <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4z"/></svg>
                 <span>Bulk send</span>
-                <span class="nav-badge-ai">AI</span>
             </a>
             <a class="nav-item" href="#history" data-view="history">
                 <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
@@ -64,18 +70,18 @@
                 </button>
             </div>
 
-            <div class="account-row">
-                <span class="account-user">Signed in as <strong id="accountName"></strong></span>
-                <button type="button" class="link-btn" id="logoutBtn">Log out</button>
-            </div>
-
             <div class="gmail-card" id="gmailCard">
                 <span class="gmail-dot" id="gmailDot" aria-hidden="true"></span>
                 <div class="gmail-text">
                     <strong id="gmailTitle">Gmail</strong>
                     <span id="gmailAccount">Checking…</span>
                 </div>
-                <button type="button" class="btn btn-on-dark" id="gmailManageBtn">Connect</button>
+                <button type="button" class="btn btn-quiet btn-xs" id="gmailManageBtn">Connect</button>
+            </div>
+
+            <div class="account-row">
+                <span class="account-user"><strong id="accountName"></strong></span>
+                <button type="button" class="link-btn" id="logoutBtn">Log out</button>
             </div>
         </div>
     </aside>
@@ -83,157 +89,111 @@
     <main class="main" id="main">
         <!-- ============ HOME ============ -->
         <section class="view" id="view-home" aria-labelledby="homeTitle">
-            <div class="hero card">
-                <div class="hero-copy">
-                    <p class="eyebrow">Apply Rocket workspace</p>
-                    <h1 id="homeTitle">Land your next interview faster</h1>
-                    <p class="hero-sub">Drop a recruiter post or screenshot to generate a tailored email in <strong>2 steps</strong>, or let AI write personalized outreach for your entire CSV list.</p>
-                    <div class="hero-cta">
-                        <a class="btn btn-primary btn-lg" href="#compose">
-                            <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.9 4.6 4.6 1.9-4.6 1.9L12 16l-1.9-4.6-4.6-1.9 4.6-1.9z"/></svg>
-                            Compose in 2 steps
-                        </a>
-                        <a class="btn btn-quiet btn-lg" href="#batch">
-                            <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4z"/></svg>
-                            AI bulk send
-                        </a>
+            <header class="home-header">
+                <p class="eyebrow" id="homeDate"></p>
+                <h1 id="homeTitle">Welcome back</h1>
+                <p class="home-lead">Paste a recruiter message or job post below to generate a tailored email in one click.</p>
+            </header>
+
+            <div class="quick-start" id="homeQuickStart">
+                <label for="homeQuickInput" class="sr-only">Paste a job post or recruiter message</label>
+                <textarea id="homeQuickInput" rows="3" placeholder="Paste a recruiter DM, LinkedIn post, or email here… (or press Ctrl+V with a screenshot)"></textarea>
+                <div class="quick-start-bar">
+                    <div class="quick-start-hints">
+                        <a class="link-btn" href="#compose">Open full composer</a>
+                        <a class="link-btn" href="#batch">Bulk send with AI</a>
                     </div>
-                </div>
-                <div class="hero-visual" aria-hidden="true">
-                    <div class="hero-orb hero-orb-1"></div>
-                    <div class="hero-orb hero-orb-2"></div>
-                    <div class="hero-mini-card">
-                        <div class="hero-mini-top">
-                            <span class="mini-dot"></span>
-                            <span>2-step workflow</span>
-                        </div>
-                        <div class="hero-mini-step"><strong>1</strong><span>Upload post or screenshot</span></div>
-                        <div class="hero-mini-step active"><strong>2</strong><span>Review AI draft &amp; send</span></div>
-                    </div>
+                    <button type="button" class="btn btn-primary" id="homeQuickBtn">
+                        <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.9 4.6 4.6 1.9-4.6 1.9L12 16l-1.9-4.6-4.6-1.9 4.6-1.9z"/></svg>
+                        Write email
+                    </button>
                 </div>
             </div>
 
-            <div class="home-stats">
-                <div class="stat-tile">
-                    <span class="stat-tile-label">Emails sent</span>
-                    <strong id="homeStatSent">0</strong>
-                    <span class="stat-tile-sub" id="homeStatWeek">0 this week</span>
+            <div class="metric-strip">
+                <div class="metric">
+                    <span class="metric-label">Emails sent</span>
+                    <div class="metric-val"><strong id="homeStatSent">0</strong><span id="homeStatWeek">0 this week</span></div>
                 </div>
-                <div class="stat-tile">
-                    <span class="stat-tile-label">Open drafts</span>
-                    <strong id="homeStatDraft">0</strong>
-                    <a class="stat-tile-link" href="#history">View history →</a>
-                </div>
-                <button type="button" class="stat-tile stat-tile-btn" id="homeAiCard" title="Click to test Gemini API connection">
-                    <span class="stat-tile-label">Gemini AI</span>
-                    <strong id="homeAiState">Checking…</strong>
-                    <span class="stat-tile-sub" id="homeAiSub">Tap to verify key</span>
+                <a class="metric" href="#history">
+                    <span class="metric-label">Follow-ups due</span>
+                    <div class="metric-val"><strong id="homeStatFollowup">0</strong><span id="homeStatDraft">0 open drafts</span></div>
+                </a>
+                <button type="button" class="metric metric-btn" id="homeAiCard" title="Click to test Gemini API connection">
+                    <span class="metric-label">Gemini AI</span>
+                    <div class="metric-val">
+                        <span class="status-dot" id="homeAiDot" aria-hidden="true"></span>
+                        <strong id="homeAiState">Checking…</strong>
+                        <span id="homeAiSub">Tap to verify</span>
+                    </div>
                 </button>
-                <a class="stat-tile" href="#profile">
-                    <span class="stat-tile-label">Profile ready</span>
-                    <strong id="homeProfileScore">0%</strong>
-                    <span class="stat-tile-sub" id="homeResumeState">No resume uploaded</span>
-                </a>
             </div>
 
-            <div class="home-actions">
-                <a class="action-card card" href="#compose">
-                    <span class="action-icon indigo" aria-hidden="true">
-                        <svg class="i" viewBox="0 0 24 24"><path d="M12 3l1.9 4.6 4.6 1.9-4.6 1.9L12 16l-1.9-4.6-4.6-1.9 4.6-1.9z"/></svg>
-                    </span>
-                    <h2>2-Step Compose</h2>
-                    <p>Upload a job post, DM, or screenshot and immediately get a ready-to-edit email.</p>
-                    <span class="action-link">Open composer →</span>
-                </a>
-                <a class="action-card card" href="#batch">
-                    <span class="action-icon violet" aria-hidden="true">
-                        <svg class="i" viewBox="0 0 24 24"><path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4z"/></svg>
-                    </span>
-                    <h2>AI Bulk Outreach</h2>
-                    <p>Generate one crisp email with Gemini using <code>{{first_name}}</code> and send to your whole CSV.</p>
-                    <span class="action-link">Start bulk send →</span>
-                </a>
-                <a class="action-card card" href="#history">
-                    <span class="action-icon emerald" aria-hidden="true">
-                        <svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
-                    </span>
-                    <h2>Outreach History</h2>
-                    <p>Track sent emails, reopen drafts, generate AI follow-ups, and check AI vs. template tags.</p>
-                    <span class="action-link">Browse history →</span>
-                </a>
-            </div>
+            <section class="setup-banner" id="setupCard" hidden>
+                <div class="setup-banner-head">
+                    <strong id="setupTitle">Finish setup to send</strong>
+                    <span class="setup-count" id="setupCount"></span>
+                </div>
+                <ul class="checklist-inline">
+                    <li id="setupGmail">
+                        <span class="check-dot" aria-hidden="true"></span>
+                        <span>Connect Gmail</span>
+                        <button type="button" class="link-btn" id="setupGmailBtn">Connect</button>
+                    </li>
+                    <li id="setupProfile">
+                        <span class="check-dot" aria-hidden="true"></span>
+                        <span>Name &amp; experience</span>
+                        <a class="link-btn" href="#profile">Add</a>
+                    </li>
+                    <li id="setupResume">
+                        <span class="check-dot" aria-hidden="true"></span>
+                        <span>Upload resume</span>
+                        <a class="link-btn" href="#profile">Upload</a>
+                    </li>
+                </ul>
+            </section>
 
-            <div class="home-grid">
-                <section class="card home-recent" aria-labelledby="homeRecentTitle">
-                    <div class="card-head">
-                        <h2 id="homeRecentTitle">Recent activity</h2>
-                        <a class="link-btn" href="#history">See all</a>
-                    </div>
-                    <div id="homeRecentList" class="home-recent-list">
-                        <p class="muted-note">No emails yet. Create your first email in Compose.</p>
-                    </div>
-                </section>
-
-                <aside class="card setup-card" id="setupCard" aria-labelledby="setupTitle">
-                    <div class="setup-head">
-                        <h2 id="setupTitle">Get ready to send</h2>
-                        <span class="setup-count" id="setupCount"></span>
-                    </div>
-                    <ul class="checklist">
-                        <li id="setupGmail">
-                            <span class="check-dot" aria-hidden="true"></span>
-                            <div><strong>Connect Gmail</strong><span>Emails go out from your own account.</span></div>
-                            <button type="button" class="link-btn" id="setupGmailBtn">Connect</button>
-                        </li>
-                        <li id="setupProfile">
-                            <span class="check-dot" aria-hidden="true"></span>
-                            <div><strong>Add your name &amp; experience</strong><span>The only facts the AI may use about you.</span></div>
-                            <a class="link-btn" href="#profile">Add</a>
-                        </li>
-                        <li id="setupResume">
-                            <span class="check-dot" aria-hidden="true"></span>
-                            <div><strong>Upload your resume</strong><span>Attached automatically when needed.</span></div>
-                            <a class="link-btn" href="#profile">Upload</a>
-                        </li>
-                    </ul>
-                </aside>
-            </div>
+            <section class="section-block" aria-labelledby="homeRecentTitle">
+                <div class="section-head">
+                    <h2 id="homeRecentTitle">Recent activity</h2>
+                    <a class="link-btn" href="#history">All history →</a>
+                </div>
+                <div class="list-surface" id="homeRecentList">
+                    <p class="empty-line">No emails yet. Paste a message above to send your first email.</p>
+                </div>
+            </section>
         </section>
 
-        <!-- ============ COMPOSE (2-STEP FLOW) ============ -->
+        <!-- ============ COMPOSE (CALM 2-STEP CANVAS) ============ -->
         <section class="view" id="view-compose" aria-labelledby="composeTitle" hidden>
             <header class="view-head">
                 <div>
-                    <p class="eyebrow">2-step AI email assistant</p>
-                    <h1 id="composeTitle">Upload once, review your AI draft, and send</h1>
+                    <h1 id="composeTitle">Compose</h1>
                 </div>
                 <div class="head-actions">
+                    <ol class="stepper" aria-label="Progress">
+                        <li data-step="input" class="active"><button type="button" class="step-btn" data-go-step="input"><span>1</span>Upload</button></li>
+                        <li data-step="compose"><button type="button" class="step-btn" data-go-step="compose" disabled><span>2</span>Review &amp; send</button></li>
+                    </ol>
                     <button type="button" class="ai-status-pill unknown" id="aiStatusPill" title="Click to test Gemini API connection">
                         <span class="ai-status-dot" aria-hidden="true"></span>
-                        <span id="aiStatusText">Checking AI…</span>
+                        <span id="aiStatusText">AI</span>
                     </button>
-                    <button type="button" class="btn btn-quiet" id="newEmailBtn">
-                        <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
-                        New email
-                    </button>
+                    <button type="button" class="btn btn-quiet btn-sm" id="newEmailBtn">New</button>
                 </div>
             </header>
 
-            <ol class="stepper" aria-label="Progress">
-                <li data-step="input" class="active"><button type="button" class="step-btn" data-go-step="input"><span>1</span>Upload &amp; Extract</button></li>
-                <li data-step="compose"><button type="button" class="step-btn" data-go-step="compose" disabled><span>2</span>Review &amp; Send</button></li>
-            </ol>
-
-            <div class="compose-start-single" id="inputCard">
-                <div class="card source-card">
+            <!-- STEP 1: Upload & Extract -->
+            <div class="compose-step-1" id="inputCard">
+                <div class="source-sheet">
                     <div class="source-box" id="sourceBox">
                         <label for="pasteInput" class="sr-only">Recruiter message, job post or screenshot</label>
-                        <textarea id="pasteInput" maxlength="20000" placeholder="Paste a recruiter message, LinkedIn DM or job post here…&#10;&#10;…or drop a screenshot on this box, or copy one and press Ctrl+V."></textarea>
+                        <textarea id="pasteInput" maxlength="20000" placeholder="Paste a recruiter message, LinkedIn DM, or job post…&#10;&#10;Drop a screenshot anywhere on this box, or copy one and press Ctrl+V."></textarea>
                         <div class="shot-preview" id="shotPreview" hidden>
                             <img id="shotImage" alt="Screenshot to analyze" />
                             <div class="shot-info">
                                 <strong id="shotName"></strong>
-                                <span>Screenshot · I'll extract the details and write the email right away.</span>
+                                <span>Ready to extract details and write your email</span>
                             </div>
                             <button type="button" class="icon-btn" id="shotRemove" aria-label="Remove screenshot">
                                 <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
@@ -241,154 +201,118 @@
                         </div>
                         <div class="drop-overlay" aria-hidden="true">
                             <svg class="i" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-5-5L5 21"/></svg>
-                            Drop the screenshot here
+                            <span>Drop screenshot to read it</span>
                         </div>
                     </div>
 
-                    <div class="compose-options-strip">
-                        <div class="inline-opt">
-                            <label for="startStyle">Tone</label>
-                            <select id="startStyle">
-                                <option value="professional">Professional</option>
-                                <option value="friendly">Friendly</option>
-                                <option value="concise">Concise</option>
-                                <option value="formal">Formal</option>
-                            </select>
-                        </div>
-                        <div class="inline-opt">
-                            <label for="startLength">Length</label>
-                            <select id="startLength">
-                                <option value="short">Short</option>
-                                <option value="medium">Medium</option>
-                                <option value="long">Long</option>
-                            </select>
-                        </div>
-                        <div class="inline-opt inline-opt-note">
-                            <label for="startNote" class="sr-only">Optional note for AI</label>
-                            <input type="text" id="startNote" maxlength="1000" placeholder="Optional note (e.g. mention I can join immediately)" />
-                        </div>
-                    </div>
-
-                    <div class="source-bar">
-                        <button type="button" class="btn btn-quiet" id="shotPick">
+                    <div class="source-footer">
+                        <button type="button" class="btn btn-quiet btn-sm" id="shotPick">
                             <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 11.5 12.5 20a5 5 0 0 1-7-7L14 4.5a3.5 3.5 0 0 1 5 5L10.5 18a2 2 0 0 1-3-3L15 7.5"/></svg>
-                            Add screenshot
+                            Screenshot
                         </button>
                         <input type="file" id="shotInput" accept="image/png,image/jpeg,image/webp" hidden />
-                        <span class="source-hint" id="pasteCount">Ctrl + Enter to extract &amp; write</span>
-                        <button type="button" class="btn btn-primary btn-lg" id="analyzeBtn">
+                        <span class="source-hint" id="pasteCount">Ctrl + Enter</span>
+                        <button type="button" class="btn btn-primary" id="analyzeBtn">
                             <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.9 4.6 4.6 1.9-4.6 1.9L12 16l-1.9-4.6-4.6-1.9 4.6-1.9z"/></svg>
                             Extract &amp; write email
                         </button>
                     </div>
-                    <div class="examples">
-                        <span>Try an example:</span>
-                        <button type="button" class="chip" data-example="recruiter">Recruiter DM</button>
-                        <button type="button" class="chip" data-example="jobpost">Job post</button>
-                        <button type="button" class="chip" data-example="interview">Interview invite</button>
-                    </div>
-                    <div class="notice" id="inputNotice" role="alert" hidden></div>
                 </div>
+
+                <div class="examples-row">
+                    <span>Try an example:</span>
+                    <button type="button" class="chip" data-example="recruiter">Recruiter DM</button>
+                    <button type="button" class="chip" data-example="jobpost">Job post</button>
+                    <button type="button" class="chip" data-example="interview">Interview invite</button>
+                </div>
+                <div class="notice" id="inputNotice" role="alert" hidden></div>
             </div>
 
-            <div class="workspace" id="workspace" hidden>
-                <div class="card details-card" id="reviewCard">
-                    <div class="card-head">
-                        <h2>Extracted details</h2>
-                        <span class="pill" id="analysisPill">Read by AI</span>
-                    </div>
-                    <button type="button" class="source-peek" id="sourcePeek">
+            <!-- STEP 2: Calm Email Canvas + Collapsible Details Drawer -->
+            <div class="compose-step-2" id="workspace" hidden>
+                <div class="meta-bar">
+                    <button type="button" class="source-peek-chip" id="sourcePeek" title="Change source text or screenshot">
                         <img id="sourcePeekImage" alt="" hidden />
-                        <span class="source-peek-text" id="sourcePeekText"></span>
-                        <span class="source-peek-action">Change</span>
+                        <span id="sourcePeekText">Source</span>
                     </button>
-
-                    <div class="notice-list" id="reviewWarnings"></div>
-
-                    <fieldset class="recipient-chooser" id="recipientChooser" hidden>
-                        <legend id="chooserTitle"></legend>
-                        <div class="chooser-options" id="chooserOptions"></div>
-                    </fieldset>
-
-                    <div class="field">
-                        <label for="ctxRecipient">To</label>
-                        <input type="email" id="ctxRecipient" placeholder="name@company.com" autocomplete="off" maxlength="254" />
-                        <div class="field-hint" id="ctxRecipientHint"></div>
-                    </div>
-                    <div class="field-row">
-                        <div class="field">
-                            <label for="ctxRecipientName">Their name</label>
-                            <input type="text" id="ctxRecipientName" autocomplete="off" maxlength="120" placeholder="Optional" />
-                            <div class="field-hint" id="ctxRecipientNameHint"></div>
-                        </div>
-                        <div class="field">
-                            <label for="ctxCompany">Company</label>
-                            <input type="text" id="ctxCompany" autocomplete="off" maxlength="120" />
-                            <div class="field-hint" id="ctxCompanyHint"></div>
-                        </div>
-                    </div>
-                    <div class="field">
-                        <label for="ctxRole">Role</label>
-                        <input type="text" id="ctxRole" autocomplete="off" maxlength="120" />
-                        <div class="field-hint" id="ctxRoleHint"></div>
-                    </div>
-                    <div class="field">
-                        <label for="ctxPurpose">What should this email do?</label>
-                        <textarea id="ctxPurpose" rows="2" maxlength="2000" placeholder="e.g. Reply to the recruiter and send my resume for the Data Analyst role."></textarea>
-                        <div class="field-hint" id="ctxPurposeHint"></div>
-                    </div>
-                    <div class="field" id="ctxDetailsGroup" hidden>
-                        <span class="label">Worth knowing</span>
-                        <ul class="detail-list" id="ctxDetails"></ul>
-                    </div>
-                    <div class="field">
-                        <label for="ctxNote">Anything to add? <span class="optional">optional</span></label>
-                        <input type="text" id="ctxNote" maxlength="1000" placeholder="e.g. Mention I can join immediately" />
-                    </div>
-                    <div class="field name-ask" id="nameAsk" hidden>
-                        <label for="askName">What name should I sign with?</label>
-                        <input type="text" id="askName" autocomplete="name" maxlength="120" placeholder="Your full name" />
-                        <label class="check"><input type="checkbox" id="askNameSave" checked /> Save to my profile</label>
-                    </div>
-
-                    <div class="tone">
-                        <div class="tone-group">
-                            <span class="label" id="styleLabel">Tone</span>
-                            <div class="segmented" role="radiogroup" aria-labelledby="styleLabel" id="styleGroup">
-                                <label><input type="radio" name="style" value="professional" checked /><span>Professional</span></label>
-                                <label><input type="radio" name="style" value="friendly" /><span>Friendly</span></label>
-                                <label><input type="radio" name="style" value="concise" /><span>Concise</span></label>
-                                <label><input type="radio" name="style" value="formal" /><span>Formal</span></label>
-                            </div>
-                        </div>
-                        <div class="tone-group">
-                            <span class="label" id="lengthLabel">Length</span>
-                            <div class="segmented" role="radiogroup" aria-labelledby="lengthLabel" id="lengthGroup">
-                                <label><input type="radio" name="length" value="short" checked /><span>Short</span></label>
-                                <label><input type="radio" name="length" value="medium" /><span>Medium</span></label>
-                                <label><input type="radio" name="length" value="long" /><span>Long</span></label>
-                            </div>
-                        </div>
-                    </div>
-
-                    <details class="extracted-text" id="extractedTextBox">
-                        <summary>Show the text I read</summary>
-                        <pre id="extractedText"></pre>
-                    </details>
-
-                    <div class="notice" id="reviewNotice" role="alert" hidden></div>
-                    <button type="button" class="btn btn-quiet btn-block" id="generateBtn">
-                        <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg>
-                        Update email from details
+                    <div class="match-pill" id="matchPill" hidden></div>
+                    <button type="button" class="btn btn-quiet btn-sm" id="toggleDetailsBtn" aria-expanded="false" aria-controls="reviewCard">
+                        <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+                        Edit details
                     </button>
                 </div>
 
-                <div class="card mail-card" id="composeCard">
+                <div class="notice-list" id="reviewWarnings"></div>
+
+                <fieldset class="recipient-chooser" id="recipientChooser" hidden>
+                    <legend id="chooserTitle"></legend>
+                    <div class="chooser-options" id="chooserOptions"></div>
+                </fieldset>
+
+                <!-- Collapsible details panel (opens automatically when user clicks "Edit details" or if critical info is missing) -->
+                <div class="details-drawer" id="reviewCard" hidden>
+                    <div class="drawer-inner">
+                        <div class="drawer-head">
+                            <span class="label">Extracted details</span>
+                            <span class="pill" id="analysisPill">Read by AI</span>
+                        </div>
+                        <div class="field-row">
+                            <div class="field">
+                                <label for="ctxRecipient">To</label>
+                                <input type="email" id="ctxRecipient" placeholder="name@company.com" autocomplete="off" maxlength="254" />
+                                <div class="field-hint" id="ctxRecipientHint"></div>
+                            </div>
+                            <div class="field">
+                                <label for="ctxRecipientName">Their name</label>
+                                <input type="text" id="ctxRecipientName" autocomplete="off" maxlength="120" placeholder="Optional" />
+                                <div class="field-hint" id="ctxRecipientNameHint"></div>
+                            </div>
+                        </div>
+                        <div class="field-row">
+                            <div class="field">
+                                <label for="ctxCompany">Company</label>
+                                <input type="text" id="ctxCompany" autocomplete="off" maxlength="120" />
+                                <div class="field-hint" id="ctxCompanyHint"></div>
+                            </div>
+                            <div class="field">
+                                <label for="ctxRole">Role</label>
+                                <input type="text" id="ctxRole" autocomplete="off" maxlength="120" />
+                                <div class="field-hint" id="ctxRoleHint"></div>
+                            </div>
+                        </div>
+                        <div class="field">
+                            <label for="ctxPurpose">What should this email do?</label>
+                            <textarea id="ctxPurpose" rows="2" maxlength="2000" placeholder="e.g. Reply to the recruiter and attach my resume."></textarea>
+                            <div class="field-hint" id="ctxPurposeHint"></div>
+                        </div>
+                        <div class="field" id="ctxDetailsGroup" hidden>
+                            <span class="label">Worth knowing</span>
+                            <ul class="detail-list" id="ctxDetails"></ul>
+                        </div>
+                        <div class="field">
+                            <label for="ctxNote">Extra note <span class="optional">optional</span></label>
+                            <input type="text" id="ctxNote" maxlength="1000" placeholder="e.g. Mention I can join immediately" />
+                        </div>
+                        <div class="field name-ask" id="nameAsk" hidden>
+                            <label for="askName">What name should I sign with?</label>
+                            <input type="text" id="askName" autocomplete="name" maxlength="120" placeholder="Your full name" />
+                            <label class="check"><input type="checkbox" id="askNameSave" checked /> Save to my profile</label>
+                        </div>
+                        <details class="extracted-text" id="extractedTextBox">
+                            <summary>Show extracted source text</summary>
+                            <pre id="extractedText"></pre>
+                        </details>
+                        <div class="notice" id="reviewNotice" role="alert" hidden></div>
+                        <div class="drawer-actions">
+                            <button type="button" class="btn btn-quiet btn-sm" id="generateBtn">Update email from details</button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Hero Email Sheet -->
+                <div class="mail-sheet" id="composeCard">
                     <div class="mail-head">
-                        <span class="mail-title">
-                            <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg>
-                            New message
-                        </span>
+                        <span class="mail-title">New message</span>
                         <div class="mail-head-pills">
                             <span class="pill" id="mailModePill" hidden>AI</span>
                             <span class="pill" id="mailStatus" hidden>Draft</span>
@@ -396,11 +320,8 @@
                     </div>
 
                     <div class="mail-empty" id="mailEmpty">
-                        <div class="mail-empty-art" aria-hidden="true">
-                            <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg>
-                        </div>
-                        <h3>Your email will appear here</h3>
-                        <p>Adjust any detail on the left and click <strong>Update email from details</strong>.</p>
+                        <h3>Ready to write</h3>
+                        <p>Add a brief purpose in <strong>Edit details</strong> and click <strong>Update email from details</strong>.</p>
                     </div>
 
                     <div class="mail-skeleton" id="mailSkeleton" hidden aria-label="Writing your email">
@@ -413,8 +334,9 @@
                                 <strong id="aiFallbackTitle">Basic template used</strong>
                                 <span id="aiFallbackText"></span>
                             </div>
-                            <button type="button" class="btn btn-quiet" id="retryAiBtn">Retry with AI</button>
+                            <button type="button" class="btn btn-quiet btn-sm" id="retryAiBtn">Retry with AI</button>
                         </div>
+
                         <div class="mail-line">
                             <span class="mail-label">From</span>
                             <span class="mail-from" id="mailFrom"></span>
@@ -427,17 +349,19 @@
                             <label class="mail-label" for="mailSubject">Subject</label>
                             <input type="text" id="mailSubject" maxlength="200" />
                         </div>
+
                         <div class="mail-body-wrap" id="mailBodyWrap">
                             <label for="mailBody" class="sr-only">Message</label>
                             <textarea id="mailBody" class="mail-body" maxlength="20000"></textarea>
                             <div class="mail-rewrite-overlay" id="mailRewriteOverlay" hidden aria-hidden="true">
                                 <span class="spinner"></span>
-                                <span>Rewriting your email…</span>
+                                <span>Rewriting…</span>
                             </div>
                         </div>
+
                         <div class="mail-meta-bar">
-                            <span class="mail-counts" id="mailCounts">0 words · 0 chars</span>
-                            <div class="mail-quick-tone" aria-label="Quick tone and length">
+                            <span class="mail-counts" id="mailCounts">0 words</span>
+                            <div class="mail-quick-tone" aria-label="Tone and length">
                                 <select id="quickStyle" aria-label="Tone">
                                     <option value="professional">Professional</option>
                                     <option value="friendly">Friendly</option>
@@ -449,6 +373,10 @@
                                     <option value="medium">Medium</option>
                                     <option value="long">Long</option>
                                 </select>
+                                <button type="button" class="btn btn-quiet btn-xs" id="regenerateBtn" title="Rewrite with selected tone & length">
+                                    <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg>
+                                    Rewrite
+                                </button>
                             </div>
                         </div>
 
@@ -460,107 +388,62 @@
                                 <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></svg>
                                 <span id="attachmentName">No resume on file</span>
                             </label>
-                            <button type="button" class="link-btn" id="changeResumeBtn">Upload resume</button>
+                            <button type="button" class="link-btn" id="changeResumeBtn">Upload</button>
                             <input type="file" id="composeResumeInput" accept=".pdf,.docx" hidden />
+                            <div class="followup-pick">
+                                <label for="followUpDays" class="sr-only">Follow-up reminder</label>
+                                <select id="followUpDays" title="Set a follow-up reminder after sending">
+                                    <option value="0">No reminder</option>
+                                    <option value="3">Remind in 3d</option>
+                                    <option value="5" selected>Remind in 5d</option>
+                                    <option value="7">Remind in 7d</option>
+                                    <option value="14">Remind in 14d</option>
+                                </select>
+                            </div>
                         </div>
 
                         <div class="notice" id="composeNotice" role="status" aria-live="polite" hidden></div>
 
                         <div class="mail-actions">
-                            <button type="button" class="btn btn-quiet" id="regenerateBtn" title="Rewrite with the selected tone and length">
-                                <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg>
-                                Rewrite
-                            </button>
-                            <button type="button" class="btn btn-quiet" id="saveDraftBtn">Save draft</button>
-                            <button type="button" class="btn btn-quiet" id="copyBtn" title="Copy subject and message">
-                                <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>
-                                Copy
-                            </button>
+                            <button type="button" class="btn btn-quiet btn-sm" id="saveDraftBtn">Save draft</button>
+                            <button type="button" class="btn btn-quiet btn-sm" id="copyBtn">Copy</button>
+                            <button type="button" class="btn btn-quiet btn-sm" id="followUpBtn">Follow-up</button>
+                            <button type="button" class="btn btn-quiet btn-sm" id="useInBatchBtn">Use in bulk</button>
                             <button type="button" class="btn btn-primary btn-send" id="sendMailBtn">
                                 Send
                                 <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4z"/></svg>
                             </button>
-                        </div>
-                        <div class="mail-more">
-                            <button type="button" class="link-btn" id="followUpBtn">Write a follow-up</button>
-                            <button type="button" class="link-btn" id="useInBatchBtn">Use in bulk send</button>
                         </div>
                     </div>
                 </div>
             </div>
         </section>
 
-        <!-- ============ HISTORY ============ -->
-        <section class="view" id="view-history" aria-labelledby="historyTitle" hidden>
-            <header class="view-head">
-                <div>
-                    <p class="eyebrow">History</p>
-                    <h1 id="historyTitle">Every email you've drafted and sent</h1>
-                </div>
-                <button type="button" class="btn btn-quiet" id="refreshActivityBtn">
-                    <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg>
-                    Refresh
-                </button>
-            </header>
-
-            <div class="stats">
-                <div class="stat"><strong id="statSent">0</strong><span>Sent</span></div>
-                <div class="stat"><strong id="statDraft">0</strong><span>Drafts</span></div>
-                <div class="stat"><strong id="statFailed">0</strong><span>Failed</span></div>
-                <div class="stat"><strong id="statWeek">0</strong><span>Sent this week</span></div>
-            </div>
-
-            <div class="toolbar">
-                <div class="segmented" role="radiogroup" aria-label="Filter by status" id="historyFilter">
-                    <label><input type="radio" name="historyFilter" value="all" checked /><span>All</span></label>
-                    <label><input type="radio" name="historyFilter" value="draft" /><span>Drafts</span></label>
-                    <label><input type="radio" name="historyFilter" value="sent" /><span>Sent</span></label>
-                    <label><input type="radio" name="historyFilter" value="failed" /><span>Failed</span></label>
-                </div>
-                <label class="search">
-                    <span class="sr-only">Search history</span>
-                    <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-                    <input type="search" id="historySearch" placeholder="Search recipient, company, subject" />
-                </label>
-            </div>
-
-            <div class="card history-card">
-                <div class="history-list" id="activityList" aria-live="polite"></div>
-            </div>
-        </section>
-
-        <!-- ============ BULK SEND (WITH AI WRITER) ============ -->
+        <!-- ============ BULK SEND (AI + SMART CONTROLS) ============ -->
         <section class="view" id="view-batch" aria-labelledby="batchTitle" hidden>
             <header class="view-head">
                 <div>
-                    <p class="eyebrow">AI bulk outreach</p>
-                    <h1 id="batchTitle">Write once with AI, send personally to a list</h1>
+                    <h1 id="batchTitle">Bulk send</h1>
+                    <p class="view-sub">Generate one crisp email with AI and personalize it for every recruiter in your CSV.</p>
                 </div>
             </header>
 
-            <div class="batch-grid">
-                <div class="batch-stack">
-                    <section class="card batch-ai-card" aria-labelledby="batchAiTitle">
-                        <div class="card-head">
-                            <div class="batch-ai-title">
-                                <span class="action-icon indigo sm" aria-hidden="true">
-                                    <svg class="i" viewBox="0 0 24 24"><path d="M12 3l1.9 4.6 4.6 1.9-4.6 1.9L12 16l-1.9-4.6-4.6-1.9 4.6-1.9z"/></svg>
-                                </span>
-                                <div>
-                                    <h2 id="batchAiTitle">AI bulk email writer</h2>
-                                    <p class="muted-note">Uses your profile + resume skills to draft a reusable outreach email.</p>
-                                </div>
+            <div class="batch-layout">
+                <div class="batch-main">
+                    <section class="surface-block batch-ai-block" aria-labelledby="batchAiTitle">
+                        <div class="section-head">
+                            <div>
+                                <h2 id="batchAiTitle">AI email writer</h2>
+                                <p class="muted-note">Drafts using your profile and skills.</p>
                             </div>
                             <span class="pill" id="batchAiModePill" hidden>AI</span>
                         </div>
-
-                        <div class="examples batch-presets">
-                            <span>Quick pitch:</span>
+                        <div class="examples-row compact">
+                            <span>Presets:</span>
                             <button type="button" class="chip" data-batch-preset="cold">Cold outreach</button>
                             <button type="button" class="chip" data-batch-preset="referral">Referral ask</button>
-                            <button type="button" class="chip" data-batch-preset="internship">Internship pitch</button>
+                            <button type="button" class="chip" data-batch-preset="internship">Internship</button>
                         </div>
-
                         <div class="field-row">
                             <div class="field">
                                 <label for="batchAiRole">Target role(s)</label>
@@ -568,46 +451,35 @@
                             </div>
                             <div class="field">
                                 <label for="batchAiCompany">Company <span class="optional">optional</span></label>
-                                <input type="text" id="batchAiCompany" maxlength="120" placeholder="Leave blank for multiple companies" />
+                                <input type="text" id="batchAiCompany" maxlength="120" placeholder="Blank for multi-company" />
                             </div>
                         </div>
-
                         <div class="field">
-                            <label for="batchAiPurpose">What do you want to say?</label>
-                            <textarea id="batchAiPurpose" rows="2" maxlength="1500" placeholder="e.g. Reach out to recruiters for backend roles, highlight my FastAPI and PostgreSQL work, and ask for a quick chat."></textarea>
+                            <label for="batchAiPurpose">Pitch</label>
+                            <textarea id="batchAiPurpose" rows="2" maxlength="1500" placeholder="e.g. Highlight FastAPI & SQL work and ask for a quick chat."></textarea>
                         </div>
-
                         <div class="batch-ai-controls">
-                            <div class="inline-opt">
-                                <label for="batchAiStyle">Tone</label>
-                                <select id="batchAiStyle">
-                                    <option value="professional">Professional</option>
-                                    <option value="friendly">Friendly</option>
-                                    <option value="concise">Concise</option>
-                                    <option value="formal">Formal</option>
-                                </select>
-                            </div>
-                            <div class="inline-opt">
-                                <label for="batchAiLength">Length</label>
-                                <select id="batchAiLength">
-                                    <option value="short">Short</option>
-                                    <option value="medium">Medium</option>
-                                    <option value="long">Long</option>
-                                </select>
-                            </div>
-                            <label class="check batch-ai-check">
-                                <input type="checkbox" id="batchAiPersonalize" checked />
-                                Greet with <code>{{first_name}}</code>
-                            </label>
-                            <button type="button" class="btn btn-primary" id="batchAiGenerateBtn">
+                            <select id="batchAiStyle" aria-label="Tone">
+                                <option value="professional">Professional</option>
+                                <option value="friendly">Friendly</option>
+                                <option value="concise">Concise</option>
+                                <option value="formal">Formal</option>
+                            </select>
+                            <select id="batchAiLength" aria-label="Length">
+                                <option value="short">Short</option>
+                                <option value="medium">Medium</option>
+                                <option value="long">Long</option>
+                            </select>
+                            <label class="check"><input type="checkbox" id="batchAiPersonalize" checked /> Use <code>{{first_name}}</code></label>
+                            <button type="button" class="btn btn-primary btn-sm" id="batchAiGenerateBtn">
                                 <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.9 4.6 4.6 1.9-4.6 1.9L12 16l-1.9-4.6-4.6-1.9 4.6-1.9z"/></svg>
-                                Generate with AI
+                                Generate
                             </button>
                         </div>
                         <div class="notice" id="batchAiNotice" role="alert" hidden></div>
                     </section>
 
-                    <form class="card batch-card" id="emailForm" novalidate>
+                    <form class="surface-block" id="emailForm" novalidate>
                         <div class="field">
                             <label for="subject">Subject</label>
                             <input type="text" id="subject" maxlength="200" placeholder="Software Engineer – open to opportunities" />
@@ -616,38 +488,59 @@
                             <div class="field-label-row">
                                 <label for="message">Message</label>
                                 <div class="placeholder-chips">
-                                    <button type="button" class="chip" id="insertNameBtn" title="Insert recipient full name placeholder">Insert {{name}}</button>
-                                    <button type="button" class="chip" id="insertFirstNameBtn" title="Insert recipient first name placeholder">Insert {{first_name}}</button>
+                                    <button type="button" class="chip" id="insertNameBtn">{{name}}</button>
+                                    <button type="button" class="chip" id="insertFirstNameBtn">{{first_name}}</button>
                                 </div>
                             </div>
-                            <textarea id="message" rows="9" placeholder="Hi {{first_name}},&#10;&#10;I'm a developer interested in opportunities with your team. I've attached my resume and would love to connect.&#10;&#10;Best,&#10;Your Name"></textarea>
-                            <span class="field-hint">Use <code>{{name}}</code> or <code>{{first_name}}</code> to personalize from your CSV's <code>name</code> column.</span>
+                            <textarea id="message" rows="8" placeholder="Hi {{first_name}},&#10;&#10;I'm a developer interested in opportunities with your team. I've attached my resume and would love to connect."></textarea>
                         </div>
 
                         <div class="field">
-                            <span class="label">Recipients</span>
+                            <span class="label">Recipients CSV</span>
                             <div class="dropzone" id="csvZone" role="button" tabindex="0" aria-describedby="csvHint">
                                 <input type="file" id="csvFile" accept=".csv" hidden />
                                 <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 13h6M9 17h6"/></svg>
                                 <div>
                                     <strong id="csvLabel">Drop a CSV or click to choose</strong>
-                                    <span id="csvHint">Needs an "email" column, like: email,name</span>
+                                    <span id="csvHint">Columns: email,name</span>
                                 </div>
                             </div>
                             <div class="recipient-preview" id="csvPreview" hidden></div>
-                            <div class="batch-sample-preview" id="batchSamplePreview" hidden>
-                                <span class="label">Preview for first recipient</span>
+
+                            <div class="batch-carousel" id="batchSamplePreview" hidden>
+                                <div class="carousel-head">
+                                    <span class="label">Live preview</span>
+                                    <div class="carousel-nav">
+                                        <button type="button" class="icon-btn sm" id="previewPrevBtn" aria-label="Previous recipient">‹</button>
+                                        <span id="previewCounter">1 / 1</span>
+                                        <button type="button" class="icon-btn sm" id="previewNextBtn" aria-label="Next recipient">›</button>
+                                    </div>
+                                </div>
                                 <strong id="batchSampleSubject"></strong>
                                 <pre id="batchSampleBody"></pre>
                             </div>
                         </div>
 
+                        <div class="batch-safety-row">
+                            <label class="check"><input type="checkbox" id="batchSkipDupes" checked /> Skip already-emailed recruiters</label>
+                            <div class="inline-opt">
+                                <label for="batchDelay">Pace</label>
+                                <select id="batchDelay">
+                                    <option value="0">Fast (0s)</option>
+                                    <option value="2" selected>Safe (2s gap)</option>
+                                    <option value="5">Extra safe (5s gap)</option>
+                                </select>
+                            </div>
+                        </div>
+
                         <fieldset class="field attach-choice">
                             <legend class="label">Attachment</legend>
-                            <label class="radio"><input type="radio" name="batchAttach" value="profile" checked /> <span>My profile resume <em id="batchProfileResume"></em></span></label>
-                            <label class="radio"><input type="radio" name="batchAttach" value="upload" /> <span>Upload a different file</span></label>
+                            <div class="attach-row-inline">
+                                <label class="radio"><input type="radio" name="batchAttach" value="profile" checked /> <span>Profile resume <em id="batchProfileResume"></em></span></label>
+                                <label class="radio"><input type="radio" name="batchAttach" value="upload" /> <span>Upload file</span></label>
+                                <label class="radio"><input type="radio" name="batchAttach" value="none" /> <span>None</span></label>
+                            </div>
                             <input type="file" id="resumeFile" accept=".pdf,.docx" hidden />
-                            <label class="radio"><input type="radio" name="batchAttach" value="none" /> <span>No attachment</span></label>
                             <span class="field-hint" id="resumeName"></span>
                         </fieldset>
 
@@ -658,48 +551,81 @@
                         </div>
 
                         <div class="form-actions">
+                            <button type="button" class="btn btn-quiet btn-sm" id="downloadFailedBtn" hidden>Download failed CSV</button>
                             <button type="button" class="btn btn-quiet" id="clearBtn">Clear</button>
                             <button type="submit" class="btn btn-primary" id="sendBtn">Send batch</button>
                         </div>
                     </form>
                 </div>
 
-                <aside class="card tips-card">
-                    <h2>Before you send</h2>
+                <aside class="tips-aside">
+                    <span class="label">Tips</span>
                     <ul class="tips">
-                        <li><strong>Personalize automatically.</strong> Include <code>{{first_name}}</code> or let AI add it for you.</li>
-                        <li><strong>Test first.</strong> Send to a CSV with just your own address.</li>
-                        <li><strong>Mind the limits.</strong> Gmail allows roughly 500 emails a day on personal accounts.</li>
-                        <li><strong>One-off reply?</strong> Use 2-Step Compose to tailor directly to a screenshot or DM.</li>
+                        <li><strong>Preview rows.</strong> Flip through personalized previews before sending.</li>
+                        <li><strong>Deliverability.</strong> Keep a 2–5s gap between sends for Gmail safety.</li>
+                        <li><strong>CSV format.</strong> Just <code>email,name</code> — one recruiter per line.</li>
                     </ul>
-                    <div class="sample-csv">
-                        <span class="label">CSV format</span>
-                        <pre>email,name
+                    <pre class="code-box">email,name
 john@company.com,John
 sarah@startup.io,Sarah</pre>
-                    </div>
                 </aside>
             </div>
+        </section>
+
+        <!-- ============ HISTORY (CRM LIGHT) ============ -->
+        <section class="view" id="view-history" aria-labelledby="historyTitle" hidden>
+            <header class="view-head">
+                <div>
+                    <h1 id="historyTitle">History</h1>
+                    <p class="view-sub">Track replies, interviews, and follow-up reminders.</p>
+                </div>
+                <button type="button" class="btn btn-quiet btn-sm" id="refreshActivityBtn">Refresh</button>
+            </header>
+
+            <div class="metric-strip compact">
+                <div class="metric"><span class="metric-label">Sent</span><div class="metric-val"><strong id="statSent">0</strong></div></div>
+                <div class="metric"><span class="metric-label">Drafts</span><div class="metric-val"><strong id="statDraft">0</strong></div></div>
+                <div class="metric"><span class="metric-label">Follow-ups due</span><div class="metric-val"><strong id="statDue">0</strong></div></div>
+                <div class="metric"><span class="metric-label">Failed</span><div class="metric-val"><strong id="statFailed">0</strong></div></div>
+                <div class="metric"><span class="metric-label">This week</span><div class="metric-val"><strong id="statWeek">0</strong></div></div>
+            </div>
+
+            <div class="toolbar">
+                <div class="segmented" role="radiogroup" aria-label="Filter by status" id="historyFilter">
+                    <label><input type="radio" name="historyFilter" value="all" checked /><span>All</span></label>
+                    <label><input type="radio" name="historyFilter" value="due" /><span>Due</span></label>
+                    <label><input type="radio" name="historyFilter" value="draft" /><span>Drafts</span></label>
+                    <label><input type="radio" name="historyFilter" value="sent" /><span>Sent</span></label>
+                    <label><input type="radio" name="historyFilter" value="failed" /><span>Failed</span></label>
+                </div>
+                <label class="search">
+                    <span class="sr-only">Search history</span>
+                    <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+                    <input type="search" id="historySearch" placeholder="Search recipient, company, subject…" />
+                </label>
+            </div>
+
+            <div class="list-surface" id="activityList" aria-live="polite"></div>
         </section>
 
         <!-- ============ PROFILE ============ -->
         <section class="view" id="view-profile" aria-labelledby="profileTitle" hidden>
             <header class="view-head">
                 <div>
-                    <p class="eyebrow">Profile</p>
-                    <h1 id="profileTitle">The facts your emails are built from</h1>
+                    <h1 id="profileTitle">Profile</h1>
+                    <p class="view-sub">The only facts AI is allowed to use when writing your emails.</p>
                 </div>
             </header>
 
-            <div class="card completeness">
-                <div class="completeness-text">
+            <div class="completeness-bar">
+                <div>
                     <strong id="profileScore">0% complete</strong>
-                    <span id="profileSummary">Add your name and resume so emails can be personalised.</span>
+                    <span id="profileSummary">Add your name and resume so emails sound like you.</span>
                 </div>
                 <div class="meter" aria-hidden="true"><div class="meter-fill" id="profileMeter"></div></div>
             </div>
 
-            <form class="card profile-card" id="profileForm" novalidate>
+            <form class="surface-block profile-form" id="profileForm" novalidate>
                 <section class="form-section">
                     <h2>About you</h2>
                     <div class="field-row">
@@ -723,8 +649,7 @@ sarah@startup.io,Sarah</pre>
                     <div class="field"><label for="pfSkills">Skills <span class="optional">comma separated</span></label><input type="text" id="pfSkills" maxlength="2000" placeholder="SQL, Python, Power BI" /></div>
                     <div class="field">
                         <label for="pfExperience">Experience or resume text</label>
-                        <textarea id="pfExperience" rows="8" maxlength="8000" placeholder="Paste your resume or a summary of your experience. Filled in automatically when you upload a PDF resume."></textarea>
-                        <span class="field-hint">The AI only uses what's written here. It never invents experience.</span>
+                        <textarea id="pfExperience" rows="7" maxlength="8000" placeholder="Paste your resume or experience summary. Auto-filled from PDF uploads."></textarea>
                     </div>
                 </section>
                 <section class="form-section">
@@ -733,7 +658,7 @@ sarah@startup.io,Sarah</pre>
                         <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></svg>
                         <div>
                             <strong id="profileResumeName">No resume uploaded</strong>
-                            <span id="profileResumeHint">Drop a PDF or DOCX (max 5 MB), or click to choose</span>
+                            <span id="profileResumeHint">PDF or DOCX, max 5 MB</span>
                         </div>
                         <button type="button" class="link-btn" id="profileResumeRemove" hidden>Remove</button>
                         <input type="file" id="profileResumeInput" accept=".pdf,.docx" hidden />
@@ -752,7 +677,7 @@ sarah@startup.io,Sarah</pre>
 <dialog class="modal" id="gmailDialog" aria-labelledby="gmailDialogTitle">
     <form method="dialog" class="modal-close"><button class="icon-btn" aria-label="Close"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button></form>
     <h2 id="gmailDialogTitle">Connect Gmail</h2>
-    <p class="modal-sub">Emails are sent from your own Gmail account. You only need to do this once.</p>
+    <p class="modal-sub">Emails send directly from your own Gmail account.</p>
 
     <div class="connected-box" id="gmailConnectedBox" hidden>
         <span class="connected-icon" aria-hidden="true"><svg class="i" viewBox="0 0 24 24"><path d="m5 12 5 5L20 7"/></svg></span>
@@ -760,7 +685,7 @@ sarah@startup.io,Sarah</pre>
             <strong id="gmailConnectedAccount"></strong>
             <span id="gmailConnectedMethod"></span>
         </div>
-        <button type="button" class="btn btn-quiet" id="gmailDisconnect">Disconnect</button>
+        <button type="button" class="btn btn-quiet btn-sm" id="gmailDisconnect">Disconnect</button>
     </div>
 
     <div id="gmailConnectForms">
@@ -771,9 +696,9 @@ sarah@startup.io,Sarah</pre>
 
         <form id="appPasswordForm" class="method-pane" novalidate>
             <ol class="howto">
-                <li>Turn on <a href="https://myaccount.google.com/signinoptions/twosv" target="_blank" rel="noreferrer">2-Step Verification</a> for your Google account.</li>
-                <li>Create an <a href="https://myaccount.google.com/apppasswords" target="_blank" rel="noreferrer">App Password</a> (any name, e.g. "Apply Rocket").</li>
-                <li>Paste the 16-letter password below. I'll check it with Gmail right away.</li>
+                <li>Enable <a href="https://myaccount.google.com/signinoptions/twosv" target="_blank" rel="noreferrer">2-Step Verification</a> on Google.</li>
+                <li>Create an <a href="https://myaccount.google.com/apppasswords" target="_blank" rel="noreferrer">App Password</a> for "Apply Rocket".</li>
+                <li>Paste the 16-letter password below.</li>
             </ol>
             <div class="field">
                 <label for="apEmail">Gmail address</label>
@@ -785,7 +710,6 @@ sarah@startup.io,Sarah</pre>
                     <input type="password" id="apPassword" autocomplete="off" placeholder="xxxx xxxx xxxx xxxx" required />
                     <button type="button" class="link-btn" id="apToggle" aria-pressed="false">Show</button>
                 </div>
-                <span class="field-hint">Not your normal Gmail password. Stored only on this computer.</span>
             </div>
             <div class="notice" id="apNotice" role="alert" hidden></div>
             <button type="submit" class="btn btn-primary btn-block" id="apConnectBtn">Verify and connect</button>
@@ -793,16 +717,14 @@ sarah@startup.io,Sarah</pre>
 
         <div class="method-pane" id="googlePane" hidden>
             <div id="googleReady" hidden>
-                <p>Sign in with the Google account you want to send from and allow "Send email on your behalf".</p>
+                <p>Sign in with the Google account you want to send from.</p>
                 <a class="btn btn-google btn-block" id="googleLogin" href="/auth/google/start">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285F4" d="M22.5 12.3c0-.8-.1-1.5-.2-2.3H12v4.3h5.9a5 5 0 0 1-2.2 3.3v2.8h3.6c2-1.9 3.2-4.7 3.2-8.1z"/><path fill="#34A853" d="M12 23c3 0 5.5-1 7.3-2.7l-3.6-2.8c-1 .7-2.2 1.1-3.7 1.1-2.9 0-5.3-1.9-6.2-4.5H2.1v2.9A11 11 0 0 0 12 23z"/><path fill="#FBBC05" d="M5.8 14.1a6.6 6.6 0 0 1 0-4.2V7H2.1a11 11 0 0 0 0 10z"/><path fill="#EA4335" d="M12 5.4c1.6 0 3.1.6 4.2 1.7l3.2-3.2A11 11 0 0 0 2.1 7l3.7 2.9C6.7 7.3 9.1 5.4 12 5.4z"/></svg>
                     Sign in with Google
                 </a>
             </div>
             <div class="notice info" id="googleNotReady" hidden>
-                Google sign-in isn't set up on this computer yet. It needs a Google Cloud OAuth client
-                (<code>GOOGLE_CLIENT_ID</code> and <code>GOOGLE_CLIENT_SECRET</code>, see EMAIL_ASSISTANT.md).
-                An App Password works right away. Use the other tab.
+                Google OAuth isn't configured on the server yet. Use an App Password instead.
             </div>
         </div>
     </div>
@@ -813,6 +735,27 @@ sarah@startup.io,Sarah</pre>
     <span class="pill" id="historyDialogStatus"></span>
     <h2 id="historyDialogTitle"></h2>
     <dl class="meta-list" id="historyDialogMeta"></dl>
+    <div class="crm-controls" id="historyCrmControls">
+        <div class="field">
+            <label for="crmStage">Stage</label>
+            <select id="crmStage">
+                <option value="">None</option>
+                <option value="applied">Applied</option>
+                <option value="replied">Replied</option>
+                <option value="interview">Interview</option>
+                <option value="offer">Offer</option>
+                <option value="rejected">Rejected</option>
+            </select>
+        </div>
+        <div class="field">
+            <label for="crmFollowUp">Follow-up date</label>
+            <input type="date" id="crmFollowUp" />
+        </div>
+        <div class="field crm-notes-field">
+            <label for="crmNotes">Notes</label>
+            <input type="text" id="crmNotes" maxlength="2000" placeholder="Quick note about this recruiter or interview…" />
+        </div>
+    </div>
     <pre class="email-preview" id="historyDialogBody"></pre>
     <div class="notice error" id="historyDialogError" hidden></div>
     <div class="form-actions" id="historyDialogActions"></div>
@@ -825,6 +768,15 @@ sarah@startup.io,Sarah</pre>
         <button type="button" class="btn btn-quiet" id="confirmDialogCancel">Cancel</button>
         <button type="button" class="btn btn-primary" id="confirmDialogOk">Continue</button>
     </div>
+</dialog>
+
+<dialog class="modal modal-cmd" id="cmdPalette" aria-label="Command palette">
+    <div class="cmd-input-wrap">
+        <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <input type="search" id="cmdSearch" placeholder="Jump to page or run an action…" autocomplete="off" />
+        <kbd>Esc</kbd>
+    </div>
+    <div class="cmd-list" id="cmdList"></div>
 </dialog>
 
 <div class="toasts" id="toasts" role="status" aria-live="polite"></div>

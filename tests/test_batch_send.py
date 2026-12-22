@@ -117,3 +117,44 @@ def test_batch_send_personalizes_name_placeholders(client, monkeypatch):
     second_raw = smtp.sent[1][2]
     assert "Sarah Khan" in first_raw and "Opportunity for Sarah" in first_raw
     assert "Hi there" in second_raw and "Opportunity for there" in second_raw
+
+
+def test_batch_send_skips_already_emailed_recipients(client, monkeypatch):
+    FakeSMTP.instances.clear()
+    monkeypatch.setattr(app_module.smtplib, "SMTP_SSL", FakeSMTP)
+    form = batch_form(
+        csv=(io.BytesIO(b"email,name\nsarah@x.com,Sarah\nbob@y.com,Bob\n"), "r.csv"),
+        skip_emails=json.dumps(["SARAH@x.com"]),
+        delay_seconds="0",
+    )
+    response = client.post("/send", data=form, content_type="multipart/form-data")
+    done = events(response)[-1]
+    assert done["count"] == 1
+    assert done["skipped"] == 1
+    assert len(FakeSMTP.instances[0].sent) == 1
+    assert FakeSMTP.instances[0].sent[0][1] == "bob@y.com"
+
+
+def test_activity_crm_stage_followup_and_notes(client):
+    created = client.post(
+        "/api/log-activity",
+        json={"recipient": "hr@acme.com", "subject": "Application", "body": "Hello", "status": "draft"},
+        headers={"X-Requested-With": "ApplyRocket"},
+    ).get_json()["activity"]
+    patched = client.patch(
+        f"/api/update-activity/{created['id']}",
+        json={"stage": "interview", "follow_up_at": "2026-12-28", "notes": "Phone screen booked"},
+        headers={"X-Requested-With": "ApplyRocket"},
+    )
+    assert patched.status_code == 200
+    updated = patched.get_json()["activities"][0]
+    assert updated["stage"] == "interview"
+    assert updated["follow_up_at"] == "2026-12-28"
+    assert updated["notes"] == "Phone screen booked"
+
+    bad_stage = client.patch(
+        f"/api/update-activity/{created['id']}",
+        json={"stage": "invalid-stage"},
+        headers={"X-Requested-With": "ApplyRocket"},
+    )
+    assert bad_stage.status_code == 400
