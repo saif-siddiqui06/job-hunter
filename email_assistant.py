@@ -15,7 +15,7 @@ from datetime import datetime, timedelta, timezone
 from flask import Blueprint, jsonify, request
 
 from services import ai, gmail, history, profile as profiles
-from services.drafting import DraftInputError, MAX_BODY_CHARS, generate_draft, parse_draft_input
+from services.drafting import DraftInputError, MAX_BODY_CHARS, generate_batch_draft, generate_draft, parse_draft_input
 from services.extraction import ExtractionError, analyze_screenshot, analyze_text, is_valid_email
 from services.ratelimit import RateLimiter
 from services.storage import locked
@@ -205,6 +205,20 @@ def draft():
     else:
         record = history.add_activity(status="draft", **fields)
     return jsonify({"success": True, "draft": result.to_dict(), "historyId": record["id"]})
+
+
+@bp.post("/api/batch/generate")
+def batch_generate():
+    limited = _limited(ai_limiter)
+    if limited:
+        return limited
+    payload = _json_body()
+    if payload is None:
+        return error("Send the outreach details as JSON.")
+    profile = profiles.load_profile()
+    attach_available = payload.get("attachResume") is not False and profiles.load_resume_attachment() is not None
+    result = generate_batch_draft(payload, profile, attach_available)
+    return jsonify({"success": True, "draft": result.to_dict()})
 
 
 # ---- Send ------------------------------------------------------------------

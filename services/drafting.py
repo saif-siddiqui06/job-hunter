@@ -112,6 +112,28 @@ FOLLOWUP_SCHEMA = {
     "required": ["subject", "body"],
 }
 
+BATCH_SYSTEM = """You write ONE reusable recruiter outreach email template for bulk sending from <candidate_profile>.
+
+Rules:
+- Use only facts from <candidate_profile> and <outreach_goal>. Never invent experience, employers, degrees, skills, years, numbers, metrics, links, or phone numbers.
+- If personalize_first_name is true, start the greeting with exactly "Hello {{first_name}}," so each recipient gets their name inserted automatically. Otherwise start with "Hello Hiring Team,".
+- Never add any OTHER placeholders (like [Company], [Role], [Your Name]). Only {{first_name}} or {{name}} when personalize_first_name is true.
+- If a target company is NOT provided, keep the wording naturally adaptable to any company.
+- Write a crisp, specific subject under 80 characters.
+- Plain text with real line breaks. No markdown, emojis, or stock fluff ("I hope this email finds you well", "keen interest", "synergy", "leverage", "passionate").
+- Do NOT include a sign-off or signature (it is added automatically after the body).
+- Keep the email genuinely human, concise, and worth replying to."""
+
+BATCH_SCHEMA = {
+    "type": "object",
+    "additionalProperties": False,
+    "properties": {
+        "subject": {"type": "string"},
+        "body": {"type": "string"},
+    },
+    "required": ["subject", "body"],
+}
+
 
 def parse_draft_input(payload):
     """Validates the (user-confirmed) fields sent by the browser. Nothing is trusted as-is."""
@@ -482,3 +504,137 @@ def generate_followup(previous_subject, previous_body, recipient_email, profile)
         aiErrorCode=ai_error_code,
         aiError=ai_error,
     )
+
+
+def _template_batch(role, company, purpose, note, profile, attach_available, personalize_name):
+    greeting = "Hello {{first_name}}," if personalize_name else "Hello Hiring Team,"
+    role_phrase = f"{role} opportunities" if role else "open opportunities"
+    at_company = f" at {company}" if company else " on your team"
+    opening = f"I'm reaching out regarding {role_phrase}{at_company}."
+    paragraphs = [greeting, opening]
+
+    headline = (profile.get("headline") or "").strip()
+    skills = profile.get("skills") or []
+    about = []
+    if headline:
+        about.append(f"A quick summary of my background: {headline.rstrip('.')}.")
+    if skills:
+        about.append(f"I work with {', '.join(skills[:5])}.")
+    if about:
+        paragraphs.append(" ".join(about))
+    if purpose:
+        paragraphs.append(purpose)
+    if note:
+        paragraphs.append(note)
+
+    closing = "I've attached my resume for your review. " if attach_available else ""
+    closing += "Would you be open to a quick conversation if there's a fit? Thank you for your time."
+    paragraphs.append(closing)
+
+    name = (profile.get("fullName") or "").strip()
+    if role:
+        subject = f"{role} – open to opportunities{f' ({name})' if name else ''}"
+    elif company:
+        subject = f"Connecting about opportunities at {company}{f' – {name}' if name else ''}"
+    else:
+        subject = f"Open to opportunities{f' – {name}' if name else ''}"
+    return clean_subject(subject), "\n\n".join(paragraphs)
+
+
+def generate_batch_draft(payload, profile, attach_available):
+    """Generates a reusable AI outreach template for bulk CSV sending."""
+    if not isinstance(payload, dict):
+        raise DraftInputError("Send the batch details as a JSON object.")
+
+    role = clean_line(payload.get("role"), 120) or ""
+    company = clean_line(payload.get("company"), 120) or ""
+    purpose = (payload.get("purpose") or "").replace("\r\n", "\n").strip()[:1500] if isinstance(payload.get("purpose"), str) else ""
+    note = (payload.get("note") or "").replace("\r\n", "\n").strip()[:800] if isinstance(payload.get("note"), str) else ""
+    style = payload.get("style") if payload.get("style") in STYLES else "professional"
+    length = payload.get("length") if payload.get("length") in LENGTHS else "short"
+    personalize_name = payload.get("personalizeName") is not False
+
+    if not any((role, company, purpose, note)):
+        raise DraftInputError("Tell me the target role or what you're pitching so I can write the email.")
+
+    profile_lines = [
+        f"Name: {profile.get('fullName') or '(not set)'}",
+        f"Headline: {profile.get('headline') or '(not set)'}",
+        f"Skills: {', '.join(profile.get('skills') or []) or '(not set)'}",
+        f"Experience: {(profile.get('experience') or '').strip()[:3000] or '(not set)'}",
+    ]
+    goal_lines = [
+        f"Target role(s): {role or '(general outreach)'}",
+        f"Target company: {company or '(multiple companies — keep company-agnostic)'}",
+        f"Goal / pitch: {purpose or '(introduce background and express interest)'}",
+        f"Resume attached: {'yes' if attach_available else 'no'}",
+        f"Personalize greeting with {{{{first_name}}}}: {'yes' if personalize_name else 'no'}",
+        f"Style: {style.title()} — {STYLES[style]}",
+        f"Target length: {LENGTHS[length]}",
+    ]
+    if note:
+        goal_lines.append(f"Extra note: {note}")
+
+    ai_request = ai.StructuredRequest(
+        system=BATCH_SYSTEM,
+        prompt=(
+            "<candidate_profile>\n" + "\n".join(profile_lines) + "\n</candidate_profile>\n\n"
+            "<outreach_goal>\n" + "\n".join(goal_lines) + "\n</outreach_goal>"
+        ),
+        schema=BATCH_SCHEMA,
+        schema_name="batch_email",
+        max_output_tokens=1536,
+    )
+
+    warnings = []
+    provider = None
+    ai_error_code = None
+    ai_error = None
+    mode = "ai"
+    try:
+        raw, provider = ai.generate_json(ai_request)
+        subject = clean_subject(raw.get("subject") if isinstance(raw.get("subject"), str) else "")
+        body = strip_signoff((raw.get("body") or "").replace("\r\n", "\n").strip()) if isinstance(raw.get("body"), str) else ""
+        if not subject or not body:
+            raise ai.AIUnavailable("AI generation is temporarily unavailable.", code="unavailable")
+        if personalize_name and "{{first_name}}" not in body and "{{name}}" not in body and "{name}" not in body:
+            # Ensure greeting supports CSV personalization cleanly if the model forgot it.
+            lines = body.splitlines()
+            if lines and lines[0].strip().lower().startswith(("hi", "hello", "dear")):
+                lines[0] = "Hello {{first_name}},"
+                body = "\n".join(lines)
+            else:
+                body = "Hello {{first_name}},\n\n" + body
+    except ai.AIUnavailable as exc:
+        mode = "template"
+        ai_error_code = getattr(exc, "code", "unavailable")
+        ai_error = str(exc)
+        warnings.append(_fallback_warning(exc))
+        subject, body = _template_batch(role, company, purpose, note, profile, attach_available, personalize_name)
+
+    sig_data = DraftInput(style=style)
+    body = f"{body}\n\n{signature(sig_data, profile)}"[:MAX_BODY_CHARS]
+
+    check_body = re.sub(r"\{\{\s*(?:first_name|name)\s*\}\}|\{\s*(?:first_name|name)\s*\}", "", body)
+    check_subject = re.sub(r"\{\{\s*(?:first_name|name)\s*\}\}|\{\s*(?:first_name|name)\s*\}", "", subject)
+    draft = Draft(
+        subject=subject,
+        body=body,
+        attachResume=attach_available,
+        mode=mode,
+        warnings=warnings,
+        provider=provider,
+        aiErrorCode=ai_error_code,
+        aiError=ai_error,
+    )
+    trusted = _trusted_text(DraftInput(companyName=company or None, jobTitle=role or None, context=purpose, userNote=note), profile)
+    unsupported = unsupported_claims(check_body + "\n" + check_subject, trusted)
+    if unsupported:
+        draft.warnings.append(
+            "The draft mentions " + ", ".join(unsupported[:5]) + ", which isn't in your profile or pitch. Check it before sending."
+        )
+    if _PLACEHOLDER.search(check_body) or _PLACEHOLDER.search(check_subject):
+        draft.warnings.append("The draft contains a placeholder in brackets. Fill it in or remove it.")
+    if not (profile.get("fullName") or "").strip():
+        draft.warnings.append("Your name isn't set, so the email has no name in the signature.")
+    return draft

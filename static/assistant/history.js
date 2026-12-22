@@ -8,6 +8,10 @@ const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 
 let records = [];
 let hooks = { open: () => {}, reuse: () => {}, compose: () => {} };
+const changeListeners = new Set();
+
+export const onHistoryChange = (listener) => changeListeners.add(listener);
+export const historyRecords = () => records;
 
 const statusOf = (record) => String(record.status || "draft").toLowerCase().replace(/[^a-z-]/g, "");
 const whenOf = (record) => record.sent_at || record.updated_at || record.created_at;
@@ -76,6 +80,7 @@ function render() {
     renderStats();
     const visible = records.filter(matches);
     $("activityList").replaceChildren(...(visible.length ? visible.map(renderRow) : [renderEmpty()]));
+    changeListeners.forEach((listener) => listener(records));
 }
 
 function openDetail(record) {

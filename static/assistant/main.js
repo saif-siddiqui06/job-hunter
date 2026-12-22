@@ -1,16 +1,19 @@
-// Apply Rocket: app shell + the compose flow (source -> details -> email -> confirmed send).
-import { $, api, confirmDialog, hideNotice, newRequestKey, setBusy, showNotice, toast } from "./util.js";
+// Apply Rocket: Home dashboard, theme toggle, and 2-step Compose flow (Upload & Extract -> Review & Send).
+import { $, api, confirmDialog, el, hideNotice, newRequestKey, setBusy, showNotice, timeAgo, toast } from "./util.js";
 import { currentView, go, initShell, onViewChange } from "./shell.js";
-import { currentProfile, initProfile, saveProfileFields } from "./profile.js";
+import { currentProfile, initProfile, onProfileChange, saveProfileFields } from "./profile.js";
 import { initGmail } from "./gmail.js";
 import { getInput, getPreviewUrl, initInput, resetInput } from "./input.js";
 import { clearReview, collectDetails, detailsProblem, initReview, renderContext, renderSavedDetails } from "./review.js";
 import { initComposer, resetComposer, setMailState, setRewriting, showDraft, syncToneControls } from "./composer.js";
-import { initHistory, loadHistory } from "./history.js";
+import { initHistory, loadHistory, onHistoryChange } from "./history.js";
 import { initBatch } from "./batch.js";
 import { initSetup } from "./setup.js";
 
-const STEPS = ["input", "review", "compose"];
+const STEPS = ["input", "compose"];
+const PROFILE_WEIGHTS = { fullName: 20, experience: 20, resume: 15, skills: 10, headline: 10, email: 5, phone: 5, linkedinUrl: 10, portfolioUrl: 5 };
+const STATUS_LABELS = { draft: "Draft", sent: "Sent", failed: "Not sent", sending: "Sending", "follow-up": "Follow-up" };
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 
 const state = {
     step: "input",
@@ -25,17 +28,31 @@ const state = {
     lastDraftMode: null,
 };
 
+function initTheme() {
+    const toggle = $("themeToggle");
+    if (!toggle) return;
+    toggle.addEventListener("click", () => {
+        const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+        document.documentElement.dataset.theme = next;
+        try {
+            localStorage.setItem("applyRocketTheme", next);
+        } catch {
+            // ignore storage errors in private mode
+        }
+    });
+}
+
 function updateStepper() {
     document.querySelectorAll(".stepper li").forEach((item) => {
         const step = item.dataset.step;
         const index = STEPS.indexOf(step);
+        const currentIndex = STEPS.indexOf(state.step);
         item.classList.toggle("active", step === state.step);
-        item.classList.toggle("done", index < STEPS.indexOf(state.step));
+        item.classList.toggle("done", index < currentIndex);
         const button = item.querySelector(".step-btn");
         if (!button) return;
         if (step === "input") button.disabled = false;
-        else if (step === "review") button.disabled = !state.context;
-        else if (step === "compose") button.disabled = !state.hasDraft;
+        else if (step === "compose") button.disabled = !(state.context || state.hasDraft);
     });
 }
 
@@ -62,40 +79,64 @@ function startNewDraft() {
 const retryable = (error) => error.status === 0 || error.status === 429 || error.status >= 500;
 const selected = (name) => document.querySelector(`input[name="${name}"]:checked`).value;
 
+function setRadio(name, value) {
+    const target = document.querySelector(`input[name="${name}"][value="${value}"]`);
+    if (target) target.checked = true;
+}
+
 function renderAiStatus(data) {
     const pill = $("aiStatusPill");
     const label = $("aiStatusText");
-    if (!pill || !label) return;
+    const homeCard = $("homeAiCard");
+    const homeState = $("homeAiState");
+    const homeSub = $("homeAiSub");
+
     let cls = "unknown";
     let text = "AI status";
+    let homeShort = "Checking";
     if (!data || !data.configured || data.status === "not_configured") {
         cls = "warn";
         text = "AI not configured";
+        homeShort = "Not set up";
     } else if (data.status === "ok" || data.status === "configured") {
         cls = "ok";
         text = data.activeModel ? `AI ready · ${data.activeModel}` : "AI ready";
+        homeShort = "Ready";
     } else if (data.code === "api_key_invalid") {
         cls = "error";
         text = "AI key issue";
+        homeShort = "Key issue";
     } else if (data.code === "quota_exceeded") {
         cls = "warn";
         text = "AI quota reached";
+        homeShort = "Quota hit";
     } else if (data.status === "error") {
         cls = "error";
         text = "AI unavailable";
+        homeShort = "Issue";
     }
-    pill.className = `ai-status-pill ${cls}`;
-    label.textContent = text;
-    pill.title = data && data.message ? `${data.message} (click to re-check)` : "Click to test Gemini API connection";
+
+    if (pill && label) {
+        pill.className = `ai-status-pill ${cls}`;
+        label.textContent = text;
+        pill.title = data && data.message ? `${data.message} (click to re-check)` : "Click to test Gemini API connection";
+    }
+    if (homeCard && homeState && homeSub) {
+        homeCard.className = `stat-tile stat-tile-btn ${cls}`;
+        homeState.textContent = homeShort;
+        homeSub.textContent = data && data.activeModel ? data.activeModel : (data && data.message ? data.message.slice(0, 48) : "Tap to verify key");
+    }
 }
 
 async function refreshAiStatus({ probe = false, force = false, notify = false } = {}) {
     const pill = $("aiStatusPill");
     const label = $("aiStatusText");
+    const homeState = $("homeAiState");
     if (probe && pill && label) {
         pill.disabled = true;
         label.textContent = "Checking AI…";
     }
+    if (probe && homeState) homeState.textContent = "Checking…";
     try {
         const query = probe ? `?probe=1${force ? "&force=1" : ""}` : "";
         const data = await api(`/api/ai/status${query}`);
@@ -113,6 +154,68 @@ async function refreshAiStatus({ probe = false, force = false, notify = false } 
     }
 }
 
+function renderHomeProfile(profile) {
+    if (!profile || !$("homeProfileScore")) return;
+    let total = 0;
+    for (const [key, weight] of Object.entries(PROFILE_WEIGHTS)) {
+        const value = key === "resume" ? profile.resume : profile[key];
+        if (Array.isArray(value) ? value.length : value) total += weight;
+    }
+    $("homeProfileScore").textContent = `${total}%`;
+    $("homeResumeState").textContent = profile.resume ? `Resume: ${profile.resume.filename}` : "No resume uploaded";
+}
+
+function renderHomeHistory(records) {
+    const list = $("homeRecentList");
+    if (!list) return;
+    const statusOf = (r) => String(r.status || "draft").toLowerCase().replace(/[^a-z-]/g, "");
+    const sent = records.filter((r) => statusOf(r) === "sent");
+    const drafts = records.filter((r) => statusOf(r) === "draft" || statusOf(r) === "follow-up");
+    const weekAgo = Date.now() - WEEK_MS;
+    const thisWeek = sent.filter((r) => new Date(r.sent_at || r.updated_at).getTime() > weekAgo).length;
+
+    if ($("homeStatSent")) $("homeStatSent").textContent = sent.length;
+    if ($("homeStatWeek")) $("homeStatWeek").textContent = `${thisWeek} this week`;
+    if ($("homeStatDraft")) $("homeStatDraft").textContent = drafts.length;
+
+    const recent = records.slice(0, 4);
+    if (!recent.length) {
+        list.replaceChildren(el("p", { className: "muted-note", text: "No emails yet. Create your first email in Compose or Bulk send." }));
+        return;
+    }
+    list.replaceChildren(
+        ...recent.map((record) => {
+            const status = statusOf(record);
+            const meta = [record.recipient || "No recipient", timeAgo(record.sent_at || record.updated_at || record.created_at)].filter(Boolean).join(" · ");
+            const modeTag = record.generation_mode === "ai"
+                ? el("span", { className: "tag ai-tag", text: "AI" })
+                : record.generation_mode === "template"
+                    ? el("span", { className: "tag warn", text: "Template" })
+                    : null;
+            return el(
+                "button",
+                {
+                    type: "button",
+                    className: "home-recent-row",
+                    onClick: () => loadRecord(record, { reuse: status === "sent" }),
+                },
+                el(
+                    "span",
+                    { className: "home-recent-main" },
+                    el("strong", { text: record.subject || "(no subject)" }),
+                    el("span", { text: meta }),
+                ),
+                el(
+                    "span",
+                    { className: "home-recent-side" },
+                    modeTag,
+                    el("span", { className: `pill ${status}`, text: STATUS_LABELS[status] || status }),
+                ),
+            );
+        }),
+    );
+}
+
 function renderSourcePeek(label) {
     const url = getPreviewUrl();
     const text = getInput().text.trim().replace(/\s+/g, " ");
@@ -121,7 +224,8 @@ function renderSourcePeek(label) {
     $("sourcePeekText").textContent = label || (url ? `Screenshot${text ? " + your note" : ""}` : text.slice(0, 120));
 }
 
-async function analyze() {
+/** 2-Step Compose: Step 1 extracts details AND immediately writes the draft into Step 2. */
+async function extractAndWrite() {
     const input = getInput();
     const text = input.text.trim();
     const notice = $("inputNotice");
@@ -134,7 +238,11 @@ async function analyze() {
 
     const button = $("analyzeBtn");
     if (button.disabled) return;
-    setBusy(button, true, input.file ? "Reading screenshot" : "Analyzing");
+    const startStyle = $("startStyle") ? $("startStyle").value : "professional";
+    const startLength = $("startLength") ? $("startLength").value : "short";
+    const startNote = $("startNote") ? $("startNote").value.trim() : "";
+
+    setBusy(button, true, input.file ? "Reading & writing" : "Extracting & writing");
     $("inputCard").setAttribute("aria-busy", "true");
     try {
         const senderEmail = (currentProfile() && currentProfile().email) || "";
@@ -147,25 +255,30 @@ async function analyze() {
         } else {
             data = await api("/api/email-assistant/extract", { method: "POST", json: { text, senderEmail } });
         }
+
         startNewDraft();
         state.context = data.context;
         resetComposer();
         renderContext(data.context, currentProfile());
-        if (input.file && text) $("ctxNote").value = text.slice(0, 1000);
+        setRadio("style", startStyle);
+        setRadio("length", startLength);
+        if (startNote) $("ctxNote").value = startNote;
+        else if (input.file && text) $("ctxNote").value = text.slice(0, 1000);
+        syncToneControls();
         renderSourcePeek();
-        goTo("review");
-        refreshAiStatus();
-        const firstGap = document.querySelector("#reviewCard .needs-attention");
-        (firstGap || $("generateBtn")).focus({ preventScroll: true });
+        goTo("compose");
+
+        // Automatically draft the email as part of Step 1 -> Step 2!
+        await generate({ regenerate: false, quietMissing: true });
     } catch (error) {
-        showNotice(notice, "error", error.message, retryable(error) ? { label: "Try again", onClick: analyze } : undefined);
+        showNotice(notice, "error", error.message, retryable(error) ? { label: "Try again", onClick: extractAndWrite } : undefined);
     } finally {
         setBusy(button, false);
         $("inputCard").removeAttribute("aria-busy");
     }
 }
 
-async function generate({ regenerate = false, allowTemplateOverwrite = false } = {}) {
+async function generate({ regenerate = false, allowTemplateOverwrite = false, quietMissing = false } = {}) {
     const notice = regenerate ? $("composeNotice") : $("reviewNotice");
     hideNotice($("reviewNotice"));
     hideNotice($("composeNotice"));
@@ -173,7 +286,8 @@ async function generate({ regenerate = false, allowTemplateOverwrite = false } =
     const problem = detailsProblem(details);
     if (problem) {
         showNotice($("reviewNotice"), "error", problem.message);
-        problem.field.focus();
+        if (!quietMissing) problem.field.focus();
+        setMailState("empty");
         return;
     }
     if (regenerate && state.edited && !allowTemplateOverwrite) {
@@ -189,7 +303,7 @@ async function generate({ regenerate = false, allowTemplateOverwrite = false } =
     if (button.disabled) return;
     const firstDraft = $("mailForm").hidden;
     const hadAiDraft = state.hasDraft && state.lastDraftMode === "ai";
-    setBusy(button, true, regenerate ? "Rewriting" : "Writing your email");
+    setBusy(button, true, regenerate ? "Rewriting" : "Writing email");
     if (firstDraft) {
         setMailState("loading");
         if (window.innerWidth <= 1100) $("composeCard").scrollIntoView({ behavior: "smooth", block: "start" });
@@ -207,21 +321,23 @@ async function generate({ regenerate = false, allowTemplateOverwrite = false } =
             json: { ...payload, style: selected("style"), length: selected("length"), historyId: state.historyId },
         });
         refreshAiStatus();
-        // Protect an existing AI draft from being silently overwritten by a template during an AI outage.
         if (regenerate && !allowTemplateOverwrite && hadAiDraft && data.draft.mode === "template") {
             const reason = data.draft.aiError || (data.draft.warnings && data.draft.warnings[0]) || "AI generation is temporarily unavailable.";
             showNotice(
                 $("composeNotice"),
                 "warn",
                 `Kept your previous AI draft. ${reason}`,
-                { label: "Use template anyway", onClick: () => {
-                    state.historyId = data.historyId;
-                    state.hasDraft = true;
-                    state.lastDraftMode = "template";
-                    showDraft(data.draft, { to: details.recipientEmail, regenerate: true });
-                    updateStepper();
-                    loadHistory();
-                } },
+                {
+                    label: "Use template anyway",
+                    onClick: () => {
+                        state.historyId = data.historyId;
+                        state.hasDraft = true;
+                        state.lastDraftMode = "template";
+                        showDraft(data.draft, { to: details.recipientEmail, regenerate: true });
+                        updateStepper();
+                        loadHistory();
+                    },
+                },
             );
             return;
         }
@@ -231,7 +347,7 @@ async function generate({ regenerate = false, allowTemplateOverwrite = false } =
         if (!state.sendKey) state.sendKey = newRequestKey();
         showDraft(data.draft, { to: details.recipientEmail, regenerate });
         syncToneControls();
-        goTo("compose");
+        updateStepper();
         loadHistory();
     } catch (error) {
         if (firstDraft) setMailState("empty");
@@ -294,6 +410,7 @@ async function newEmail() {
     }
     startNewDraft();
     resetInput();
+    if ($("startNote")) $("startNote").value = "";
     clearReview();
     resetComposer();
     goTo("input");
@@ -301,7 +418,6 @@ async function newEmail() {
     $("pasteInput").focus();
 }
 
-/** Pasted images go to Compose when pasted in the source box, or anywhere non-editable on step 1. */
 function acceptsPastedImage(event) {
     if (currentView() !== "compose") return false;
     const target = event.target instanceof Element ? event.target : null;
@@ -310,12 +426,15 @@ function acceptsPastedImage(event) {
     return state.step === "input" && !editable;
 }
 
+initTheme();
 initShell();
 initComposer(state, { generate, newEmail, refreshAiStatus });
-initInput({ onAnalyze: analyze, acceptsPastedImage });
+initInput({ onAnalyze: extractAndWrite, acceptsPastedImage });
 initReview();
+onProfileChange(renderHomeProfile);
 initProfile();
 initGmail();
+onHistoryChange(renderHomeHistory);
 initHistory({
     open: (record) => loadRecord(record, { reuse: false }),
     reuse: (record) => loadRecord(record, { reuse: true }),
@@ -332,9 +451,7 @@ document.querySelectorAll("[data-go-step]").forEach((button) => {
         if (target === "input") {
             goTo("input");
             $("pasteInput").focus();
-        } else if (target === "review" && state.context) {
-            goTo("review");
-        } else if (target === "compose" && state.hasDraft) {
+        } else if (target === "compose" && (state.context || state.hasDraft)) {
             goTo("compose");
         }
     });
@@ -343,9 +460,12 @@ document.querySelectorAll("[data-go-step]").forEach((button) => {
 if ($("aiStatusPill")) {
     $("aiStatusPill").addEventListener("click", () => refreshAiStatus({ probe: true, force: true, notify: true }));
 }
+if ($("homeAiCard")) {
+    $("homeAiCard").addEventListener("click", () => refreshAiStatus({ probe: true, force: true, notify: true }));
+}
 
 $("newEmailBtn").addEventListener("click", newEmail);
-$("generateBtn").addEventListener("click", () => generate());
+$("generateBtn").addEventListener("click", () => generate({ regenerate: true }));
 $("sourcePeek").addEventListener("click", () => {
     goTo("input");
     $("pasteInput").focus();
@@ -353,11 +473,11 @@ $("sourcePeek").addEventListener("click", () => {
 $("reviewCard").addEventListener("keydown", (event) => {
     if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
         event.preventDefault();
-        generate();
+        generate({ regenerate: true });
     }
 });
 onViewChange((view) => {
-    if (view === "history") loadHistory();
+    if (view === "history" || view === "home") loadHistory();
 });
 api("/api/auth/me").then((data) => { $("accountName").textContent = data.username || ""; }).catch(() => undefined);
 $("logoutBtn").addEventListener("click", async () => {
