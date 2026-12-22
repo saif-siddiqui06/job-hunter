@@ -1,5 +1,5 @@
 // Email pane: editable preview, attachment, rewrite, save, copy and the explicit Send.
-import { $, EMAIL_RE, api, el, formatTime, hideNotice, newRequestKey, renderNotices, setBusy, showNotice, toast } from "./util.js";
+import { $, EMAIL_RE, api, confirmDialog, el, formatTime, hideNotice, newRequestKey, renderNotices, setBusy, showNotice, toast } from "./util.js";
 import { currentProfile, hasResume, onProfileChange, uploadResume } from "./profile.js";
 import { gmailStatus, methodLabel, onGmailChange, openGmailDialog, refreshGmail } from "./gmail.js";
 import { collectDetails } from "./review.js";
@@ -15,6 +15,66 @@ export function setMailState(mode) {
     $("mailEmpty").hidden = mode !== "empty";
     $("mailSkeleton").hidden = mode !== "loading";
     $("mailForm").hidden = mode !== "ready";
+}
+
+export function setRewriting(busy) {
+    const wrap = $("mailBodyWrap");
+    const overlay = $("mailRewriteOverlay");
+    if (wrap) wrap.classList.toggle("is-rewriting", busy);
+    if (overlay) overlay.hidden = !busy;
+    if ($("retryAiBtn")) $("retryAiBtn").disabled = busy;
+    if ($("quickStyle")) $("quickStyle").disabled = busy;
+    if ($("quickLength")) $("quickLength").disabled = busy;
+}
+
+function updateCounts() {
+    const counts = $("mailCounts");
+    if (!counts) return;
+    const text = ($("mailBody").value || "").trim();
+    const words = text ? text.split(/\s+/).filter(Boolean).length : 0;
+    const chars = ($("mailBody").value || "").length;
+    counts.textContent = `${words} word${words === 1 ? "" : "s"} · ${chars.toLocaleString()} char${chars === 1 ? "" : "s"}`;
+}
+
+export function syncToneControls() {
+    const style = document.querySelector('input[name="style"]:checked');
+    const length = document.querySelector('input[name="length"]:checked');
+    if ($("quickStyle") && style) $("quickStyle").value = style.value;
+    if ($("quickLength") && length) $("quickLength").value = length.value;
+}
+
+function setModeIndicator(draft) {
+    const pill = $("mailModePill");
+    const banner = $("aiFallbackBanner");
+    if (pill) {
+        if (draft && draft.mode === "ai") {
+            pill.hidden = false;
+            pill.className = "pill ai";
+            pill.textContent = "AI draft";
+        } else if (draft && draft.mode === "template") {
+            pill.hidden = false;
+            pill.className = "pill basic";
+            pill.textContent = "Template";
+        } else {
+            pill.hidden = true;
+        }
+    }
+    if (banner) {
+        const isTemplate = Boolean(draft && draft.mode === "template");
+        banner.hidden = !isTemplate;
+        if (isTemplate) {
+            const titles = {
+                api_key_invalid: "Gemini API key issue — template used",
+                quota_exceeded: "Gemini quota reached — template used",
+                not_configured: "AI not configured — template used",
+                model_unavailable: "Gemini model unavailable — template used",
+                timeout: "AI timed out — template used",
+            };
+            $("aiFallbackTitle").textContent = titles[draft.aiErrorCode] || "Basic template used";
+            const fallbackMsg = (draft.warnings && draft.warnings[0]) || draft.aiError || "AI generation was unavailable, so a basic template was used.";
+            $("aiFallbackText").textContent = fallbackMsg;
+        }
+    }
 }
 
 function setStatusPill(status) {
@@ -55,7 +115,9 @@ function autoGrow() {
 function setSent(sent) {
     state.sent = sent;
     for (const id of ["mailTo", "mailSubject", "mailBody"]) $(id).readOnly = sent;
-    for (const id of ["regenerateBtn", "saveDraftBtn", "changeResumeBtn"]) $(id).disabled = sent;
+    for (const id of ["regenerateBtn", "saveDraftBtn", "changeResumeBtn", "retryAiBtn", "quickStyle", "quickLength"]) {
+        if ($(id)) $(id).disabled = sent;
+    }
     const button = $("sendMailBtn");
     button.disabled = sent;
     button.classList.toggle("sent", sent);
@@ -73,19 +135,27 @@ export function showDraft(draft, { to = "", regenerate = false, status = "draft"
     $("mailSubject").value = draft.subject || "";
     $("mailBody").value = draft.body || "";
     if (!state.attachTouched) $("attachResume").checked = Boolean(draft.attachResume) && hasResume();
-    renderNotices($("draftWarnings"), draft.warnings || [], "warn");
+    const isTemplate = draft.mode === "template";
+    const warnings = isTemplate ? (draft.warnings || []).slice(1) : (draft.warnings || []);
+    setModeIndicator(draft);
+    renderNotices($("draftWarnings"), warnings, "warn");
     state.edited = false;
     hideNotice(notice());
     setMailState("ready");
     setStatusPill(status);
     setSent(false);
     renderFrom();
+    updateCounts();
+    syncToneControls();
     requestAnimationFrame(autoGrow);
 }
 
 export function resetComposer() {
     for (const id of ["mailTo", "mailSubject", "mailBody"]) $(id).value = "";
     $("attachResume").checked = false;
+    setModeIndicator(null);
+    setRewriting(false);
+    updateCounts();
     renderNotices($("draftWarnings"), []);
     hideNotice(notice());
     setStatusPill(null);
@@ -224,16 +294,38 @@ async function followUp() {
         showNotice(notice(), "error", "Write or generate an email first, then I can draft a follow-up to it.");
         return;
     }
-    if (state.edited && !state.sent && !window.confirm("Replace this email with a follow-up? Unsaved edits will be lost.")) return;
+    if (state.edited && !state.sent) {
+        const confirmed = await confirmDialog({
+            title: "Replace with a follow-up?",
+            message: "Unsaved edits to this email will be replaced with the follow-up draft.",
+            confirmLabel: "Write follow-up",
+        });
+        if (!confirmed) return;
+    }
+    const button = $("followUpBtn");
+    setBusy(button, true, "Drafting follow-up");
     try {
         const data = await api("/api/generate-follow-up", { method: "POST", json: { subject, body, recipient: to } });
         state.historyId = null;
+        state.hasDraft = true;
+        state.lastDraftMode = data.mode || null;
         state.sendKey = newRequestKey();
         state.attachTouched = false;
-        showDraft({ subject: data.subject, body: data.body, attachResume: false, warnings: [] }, { to, regenerate: true });
-        toast("info", "Follow-up drafted. Review it before sending.");
+        showDraft({
+            subject: data.subject,
+            body: data.body,
+            attachResume: false,
+            warnings: data.warnings || [],
+            mode: data.mode || null,
+            aiErrorCode: data.aiErrorCode || null,
+            aiError: data.aiError || null,
+        }, { to, regenerate: true });
+        if (hooks.refreshAiStatus) hooks.refreshAiStatus();
+        toast("info", data.mode === "ai" ? "AI follow-up drafted. Review before sending." : "Template follow-up drafted. Review before sending.");
     } catch (error) {
         showNotice(notice(), "error", error.message);
+    } finally {
+        setBusy(button, false);
     }
 }
 
@@ -250,7 +342,28 @@ export function initComposer(sharedState, sharedHooks) {
     sendContent = Array.from($("sendMailBtn").childNodes, (node) => node.cloneNode(true));
 
     for (const id of ["mailSubject", "mailBody"]) $(id).addEventListener("input", () => { state.edited = true; });
-    $("mailBody").addEventListener("input", autoGrow);
+    $("mailBody").addEventListener("input", () => {
+        autoGrow();
+        updateCounts();
+    });
+    document.querySelectorAll('input[name="style"], input[name="length"]').forEach((radio) => {
+        radio.addEventListener("change", syncToneControls);
+    });
+    if ($("quickStyle")) {
+        $("quickStyle").addEventListener("change", () => {
+            const target = document.querySelector(`input[name="style"][value="${$("quickStyle").value}"]`);
+            if (target) target.checked = true;
+        });
+    }
+    if ($("quickLength")) {
+        $("quickLength").addEventListener("change", () => {
+            const target = document.querySelector(`input[name="length"][value="${$("quickLength").value}"]`);
+            if (target) target.checked = true;
+        });
+    }
+    if ($("retryAiBtn")) {
+        $("retryAiBtn").addEventListener("click", () => hooks.generate({ regenerate: true }));
+    }
     $("attachResume").addEventListener("change", () => {
         state.attachTouched = true;
         renderAttachment();

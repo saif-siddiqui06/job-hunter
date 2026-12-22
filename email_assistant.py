@@ -14,7 +14,7 @@ from datetime import datetime, timedelta, timezone
 
 from flask import Blueprint, jsonify, request
 
-from services import gmail, history, profile as profiles
+from services import ai, gmail, history, profile as profiles
 from services.drafting import DraftInputError, MAX_BODY_CHARS, generate_draft, parse_draft_input
 from services.extraction import ExtractionError, analyze_screenshot, analyze_text, is_valid_email
 from services.ratelimit import RateLimiter
@@ -111,6 +111,19 @@ def remove_resume():
     return jsonify({"success": True, "profile": profiles.delete_resume()})
 
 
+# ---- AI status ---------------------------------------------------------------
+
+@bp.get("/api/ai/status")
+def ai_status():
+    probe = request.args.get("probe") in ("1", "true", "yes")
+    force = request.args.get("force") in ("1", "true", "yes")
+    if probe:
+        limited = _limited(ai_limiter)
+        if limited:
+            return limited
+    return jsonify({"success": True, **ai.get_status(probe=probe, force_probe=force)})
+
+
 # ---- Gmail connection --------------------------------------------------------
 
 @bp.post("/api/gmail/app-password")
@@ -182,6 +195,9 @@ def draft():
     result = generate_draft(data, profile, attach_available)
 
     fields = _record_fields(data.recipientEmail, result.subject, result.body, data.companyName, data.jobTitle, data.sourceType, result.attachResume)
+    fields["generation_mode"] = result.mode
+    fields["ai_provider"] = result.provider
+    fields["ai_error_code"] = result.aiErrorCode
     history_id = payload.get("historyId")
     existing = history.get_activity(history_id) if isinstance(history_id, str) else None
     if existing and existing.get("status") not in ("sent", "sending"):

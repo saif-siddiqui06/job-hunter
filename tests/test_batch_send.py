@@ -100,3 +100,20 @@ def test_batch_send_connected_requires_connection(client):
 def test_batch_send_google_requires_sign_in(client):
     response = client.post("/send", data=batch_form(auth_method="google", password=""), content_type="multipart/form-data")
     assert response.status_code == 401
+
+
+def test_batch_send_personalizes_name_placeholders(client, monkeypatch):
+    FakeSMTP.instances.clear()
+    monkeypatch.setattr(app_module.smtplib, "SMTP_SSL", FakeSMTP)
+    form = batch_form(
+        subject="Opportunity for {{first_name}}",
+        message="Hi {{name}},\n\nWould love to connect.",
+        csv=(io.BytesIO(b"email,name\nsarah@x.com,Sarah Khan\nblank@y.com,\n"), "r.csv"),
+    )
+    response = client.post("/send", data=form, content_type="multipart/form-data")
+    assert events(response)[-1]["count"] == 2
+    smtp = FakeSMTP.instances[0]
+    first_raw = smtp.sent[0][2]
+    second_raw = smtp.sent[1][2]
+    assert "Sarah Khan" in first_raw and "Opportunity for Sarah" in first_raw
+    assert "Hi there" in second_raw and "Opportunity for there" in second_raw

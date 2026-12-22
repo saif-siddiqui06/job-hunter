@@ -1,19 +1,25 @@
 // Batch send: one message to every address in a CSV, sent from the connected Gmail.
-import { $, EMAIL_RE, el, hideNotice, setBusy, showNotice, toast } from "./util.js";
+import { $, EMAIL_RE, confirmDialog, el, hideNotice, setBusy, showNotice, toast } from "./util.js";
 import { currentProfile, onProfileChange } from "./profile.js";
 import { openGmailDialog, refreshGmail } from "./gmail.js";
 
 const EMAIL_COLUMNS = ["email", "e-mail"];
+const NAME_COLUMNS = ["name", "full_name", "full name", "first_name", "first name"];
 let csvFile = null;
 let recipients = [];
+let hasNameColumn = false;
 let uploadFile = null;
 
 /** Mirrors the server's CSV reading closely enough to preview who will get the email. */
 function parseRecipients(text) {
-    const rows = text.replace(/^﻿/, "").split(/\r?\n/).filter((line) => line.trim());
-    if (!rows.length) return [];
-    const header = rows[0].split(",").map((cell) => cell.trim().toLowerCase());
+    const rows = text.replace(/^\uFEFF/, "").split(/\r?\n/).filter((line) => line.trim());
+    if (!rows.length) {
+        hasNameColumn = false;
+        return [];
+    }
+    const header = rows[0].split(",").map((cell) => cell.trim().toLowerCase().replace(/^"|"$/g, ""));
     const column = Math.max(0, header.findIndex((cell) => EMAIL_COLUMNS.includes(cell)));
+    hasNameColumn = header.some((cell) => NAME_COLUMNS.includes(cell));
     return rows.slice(1)
         .map((row) => (row.split(",")[column] || "").trim().replace(/^"|"$/g, ""))
         .filter((value) => value.includes("@"));
@@ -32,6 +38,7 @@ function renderRecipients() {
         el("strong", { text: recipients.length ? `Sending to ${recipients.length} recipient${recipients.length === 1 ? "" : "s"}` : "No email addresses found in this file" }),
         ...recipients.slice(0, 6).map((email) => el("span", { className: "tag", text: email })),
         recipients.length > 6 ? el("span", { className: "tag", text: `+${recipients.length - 6} more` }) : null,
+        hasNameColumn ? el("span", { className: "tag good", text: "name column detected ({{name}} ready)" }) : null,
         invalid ? el("span", { className: "tag warn", text: `${invalid} look invalid` }) : null,
     );
     updateSendLabel();
@@ -112,7 +119,12 @@ async function sendBatch(event) {
         openGmailDialog();
         return;
     }
-    if (!window.confirm(`Send "${subject}" to ${recipients.length} recipient${recipients.length === 1 ? "" : "s"} from ${status.account || "your Gmail"}?`)) return;
+    const confirmed = await confirmDialog({
+        title: `Send to ${recipients.length} recipient${recipients.length === 1 ? "" : "s"}?`,
+        message: `Send "${subject}" from ${status.account || "your Gmail"}.`,
+        confirmLabel: "Send batch",
+    });
+    if (!confirmed) return;
 
     const form = new FormData();
     form.append("auth_method", "connected");
@@ -146,10 +158,20 @@ async function sendBatch(event) {
     }
 }
 
+function insertPlaceholder(token) {
+    const field = $("message");
+    const start = field.selectionStart ?? field.value.length;
+    const end = field.selectionEnd ?? field.value.length;
+    field.value = field.value.slice(0, start) + token + field.value.slice(end);
+    field.selectionStart = field.selectionEnd = start + token.length;
+    field.focus();
+}
+
 function clearForm() {
     $("emailForm").reset();
     csvFile = null;
     recipients = [];
+    hasNameColumn = false;
     uploadFile = null;
     hideNotice($("result"));
     $("progressWrap").hidden = true;
@@ -193,6 +215,8 @@ export function initBatch() {
 
     $("emailForm").addEventListener("submit", sendBatch);
     $("clearBtn").addEventListener("click", clearForm);
+    if ($("insertNameBtn")) $("insertNameBtn").addEventListener("click", () => insertPlaceholder("{{name}}"));
+    if ($("insertFirstNameBtn")) $("insertFirstNameBtn").addEventListener("click", () => insertPlaceholder("{{first_name}}"));
     onProfileChange(renderAttachment);
     renderAttachment();
 }

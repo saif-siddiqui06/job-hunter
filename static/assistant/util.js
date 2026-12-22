@@ -147,3 +147,41 @@ export function toast(type, message, action, timeout = 5000) {
     $("toasts").append(node);
     setTimeout(dismiss, timeout);
 }
+
+/** Styled in-app confirmation dialog (replaces jarring browser window.confirm()). */
+export function confirmDialog({ title = "Are you sure?", message = "", confirmLabel = "Continue", cancelLabel = "Cancel", danger = false } = {}) {
+    const dialog = $("confirmDialog");
+    if (!dialog || typeof dialog.showModal !== "function") {
+        return Promise.resolve(window.confirm(message || title));
+    }
+    $("confirmDialogTitle").textContent = title;
+    $("confirmDialogMessage").textContent = message;
+    const ok = $("confirmDialogOk");
+    const cancel = $("confirmDialogCancel");
+    ok.textContent = confirmLabel;
+    ok.className = danger ? "btn btn-danger" : "btn btn-primary";
+    cancel.textContent = cancelLabel;
+
+    return new Promise((resolve) => {
+        let settled = false;
+        const finish = (value) => {
+            if (settled) return;
+            settled = true;
+            ok.removeEventListener("click", onOk);
+            cancel.removeEventListener("click", onCancel);
+            dialog.removeEventListener("cancel", onCancel);
+            if (dialog.open) dialog.close();
+            resolve(value);
+        };
+        const onOk = () => finish(true);
+        const onCancel = (event) => {
+            if (event && event.type === "cancel") event.preventDefault();
+            finish(false);
+        };
+        ok.addEventListener("click", onOk);
+        cancel.addEventListener("click", onCancel);
+        dialog.addEventListener("cancel", onCancel);
+        dialog.showModal();
+        ok.focus();
+    });
+}

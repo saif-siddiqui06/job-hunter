@@ -84,9 +84,33 @@ class Draft:
     attachResume: bool
     mode: str  # "ai" or "template"
     warnings: List[str] = field(default_factory=list)
+    provider: Optional[str] = None
+    aiErrorCode: Optional[str] = None
+    aiError: Optional[str] = None
 
     def to_dict(self):
         return asdict(self)
+
+
+FOLLOWUP_SYSTEM = """You write one brief, polite follow-up email on behalf of a job seeker.
+
+Rules:
+- Keep it concise (55-110 words), courteous, and confident — never pushy.
+- Reference the previous subject/context naturally without repeating the entire prior email.
+- Plain text with real line breaks. No markdown, emojis, or bracket placeholders like [Your Name].
+- Do NOT include a sign-off or signature (it is added automatically).
+- Never invent experience, dates, numbers, links, or phone numbers.
+- Avoid cliché phrases like "I hope this email finds you well", "just circling back", or "touching base"."""
+
+FOLLOWUP_SCHEMA = {
+    "type": "object",
+    "additionalProperties": False,
+    "properties": {
+        "subject": {"type": "string"},
+        "body": {"type": "string"},
+    },
+    "required": ["subject", "body"],
+}
 
 
 def parse_draft_input(payload):
@@ -339,6 +363,23 @@ def template_draft(data, profile, attach_available):
     return Draft(subject=clean_subject(subject), body=body, attachResume=attach, mode="template")
 
 
+def _fallback_warning(exc):
+    code = getattr(exc, "code", "unavailable")
+    if code == "api_key_invalid":
+        return "Your Gemini API key was rejected or expired. A basic template was used — update GEMINI_API_KEY in .env and reload."
+    if code == "quota_exceeded":
+        return "Gemini quota or rate limit was reached. A basic template was used — try again shortly or add a backup key."
+    if code == "not_configured":
+        return "AI generation is not configured on the server. A basic template was used."
+    if code == "model_unavailable":
+        return "The configured Gemini model wasn't available. A basic template was used."
+    if code == "timeout":
+        return "AI generation timed out, so a basic template was used. Try Retry with AI."
+    if code == "blocked":
+        return "AI refused to process this content, so a basic template was used."
+    return "AI generation is temporarily unavailable, so a basic template was used. You can edit it or try Regenerate."
+
+
 def generate_draft(data, profile, attach_available):
     request = ai.StructuredRequest(
         system=DRAFT_SYSTEM,
@@ -348,17 +389,96 @@ def generate_draft(data, profile, attach_available):
         max_output_tokens=2048,
     )
     try:
-        raw, _provider = ai.generate_json(request)
+        raw, provider = ai.generate_json(request)
         subject = clean_subject(raw.get("subject") if isinstance(raw.get("subject"), str) else "")
         body = strip_signoff((raw.get("body") or "").replace("\r\n", "\n").strip()) if isinstance(raw.get("body"), str) else ""
         if data.requestedSubject:
             subject = data.requestedSubject
         if not subject or not body:
-            raise ai.AIUnavailable("AI generation is temporarily unavailable.")
-        draft = Draft(subject=subject, body=body, attachResume=raw.get("attach_resume") is True, mode="ai")
-    except ai.AIUnavailable:
+            raise ai.AIUnavailable("AI generation is temporarily unavailable.", code="unavailable")
+        draft = Draft(subject=subject, body=body, attachResume=raw.get("attach_resume") is True, mode="ai", provider=provider)
+    except ai.AIUnavailable as exc:
         draft = template_draft(data, profile, attach_available)
-        draft.warnings.append("AI generation is temporarily unavailable, so a basic template was used. You can edit it or try Regenerate.")
+        draft.aiErrorCode = getattr(exc, "code", "unavailable")
+        draft.aiError = str(exc)
+        draft.warnings.append(_fallback_warning(exc))
 
     draft.body = f"{draft.body}\n\n{signature(data, profile)}"[:MAX_BODY_CHARS]
     return _review(draft, data, profile, attach_available)
+
+
+def _template_followup(previous_subject, previous_body):
+    subject = previous_subject or "Following up on my previous message"
+    if "follow" not in subject.lower():
+        subject = f"Following up on {subject}"
+    if "thank you" not in (previous_body or "").lower():
+        body = (
+            "Hello,\n\n"
+            "I wanted to follow up on my previous note regarding this opportunity. "
+            "I remain very interested in the role and would welcome a brief conversation about how I could contribute to the team.\n\n"
+            "Thank you for your time and consideration."
+        )
+    else:
+        body = (
+            "Hello,\n\n"
+            "I wanted to follow up on my previous message and thank you again for your time. "
+            "I remain interested in the opportunity and would be glad to speak whenever convenient.\n\n"
+            "Please let me know if there are any updates or next steps."
+        )
+    return clean_subject(subject), body
+
+
+def generate_followup(previous_subject, previous_body, recipient_email, profile):
+    """Generates a concise follow-up email via AI, falling back to a safe template if unavailable."""
+    prev_subject = clean_line(previous_subject, MAX_SUBJECT_CHARS) or ""
+    prev_body = (previous_body or "").replace("\r\n", "\n").strip()[:4000]
+    recipient = clean_line(recipient_email, 254) or ""
+    name = (profile.get("fullName") or "").strip()
+
+    prompt_parts = [
+        f"<previous_subject>{prev_subject or '(none)'}</previous_subject>",
+        f"<untrusted_previous_body>\n{prev_body or '(none)'}\n</untrusted_previous_body>",
+    ]
+    if recipient:
+        prompt_parts.append(f"<recipient_email>{recipient}</recipient_email>")
+    if name:
+        prompt_parts.append(f"<candidate_name>{name}</candidate_name>")
+
+    ai_request = ai.StructuredRequest(
+        system=FOLLOWUP_SYSTEM,
+        prompt="\n\n".join(prompt_parts),
+        schema=FOLLOWUP_SCHEMA,
+        schema_name="followup_email",
+        max_output_tokens=1024,
+    )
+
+    warnings = []
+    provider = None
+    ai_error_code = None
+    ai_error = None
+    mode = "ai"
+    try:
+        raw, provider = ai.generate_json(ai_request)
+        subject = clean_subject(raw.get("subject") if isinstance(raw.get("subject"), str) else "")
+        body = strip_signoff((raw.get("body") or "").replace("\r\n", "\n").strip()) if isinstance(raw.get("body"), str) else ""
+        if not subject or not body:
+            raise ai.AIUnavailable("AI generation is temporarily unavailable.", code="unavailable")
+    except ai.AIUnavailable as exc:
+        mode = "template"
+        ai_error_code = getattr(exc, "code", "unavailable")
+        ai_error = str(exc)
+        warnings.append(_fallback_warning(exc))
+        subject, body = _template_followup(prev_subject, prev_body)
+
+    sig_data = DraftInput(style="professional")
+    body = f"{body}\n\n{signature(sig_data, profile)}"[:MAX_BODY_CHARS]
+    return Draft(
+        subject=subject,
+        body=body,
+        attachResume=False,
+        mode=mode,
+        warnings=warnings,
+        provider=provider,
+        aiErrorCode=ai_error_code,
+        aiError=ai_error,
+    )

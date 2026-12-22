@@ -64,16 +64,22 @@
                     <p class="eyebrow">AI email assistant</p>
                     <h1 id="composeTitle">Turn any recruiter message into a ready-to-send email</h1>
                 </div>
-                <button type="button" class="btn btn-quiet" id="newEmailBtn">
-                    <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
-                    New email
-                </button>
+                <div class="head-actions">
+                    <button type="button" class="ai-status-pill unknown" id="aiStatusPill" title="Click to test Gemini API connection">
+                        <span class="ai-status-dot" aria-hidden="true"></span>
+                        <span id="aiStatusText">Checking AI…</span>
+                    </button>
+                    <button type="button" class="btn btn-quiet" id="newEmailBtn">
+                        <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+                        New email
+                    </button>
+                </div>
             </header>
 
             <ol class="stepper" aria-label="Progress">
-                <li data-step="input" class="active"><span>1</span>Source</li>
-                <li data-step="review"><span>2</span>Details</li>
-                <li data-step="compose"><span>3</span>Email</li>
+                <li data-step="input" class="active"><button type="button" class="step-btn" data-go-step="input"><span>1</span>Source</button></li>
+                <li data-step="review"><button type="button" class="step-btn" data-go-step="review" disabled><span>2</span>Details</button></li>
+                <li data-step="compose"><button type="button" class="step-btn" data-go-step="compose" disabled><span>3</span>Email</button></li>
             </ol>
 
             <div class="compose-start" id="inputCard">
@@ -245,7 +251,10 @@
                             <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg>
                             New message
                         </span>
-                        <span class="pill" id="mailStatus" hidden>Draft</span>
+                        <div class="mail-head-pills">
+                            <span class="pill" id="mailModePill" hidden>AI</span>
+                            <span class="pill" id="mailStatus" hidden>Draft</span>
+                        </div>
                     </div>
 
                     <div class="mail-empty" id="mailEmpty">
@@ -261,6 +270,13 @@
                     </div>
 
                     <div class="mail-form" id="mailForm" hidden>
+                        <div class="ai-fallback-banner" id="aiFallbackBanner" role="alert" hidden>
+                            <div class="ai-fallback-copy">
+                                <strong id="aiFallbackTitle">Basic template used</strong>
+                                <span id="aiFallbackText"></span>
+                            </div>
+                            <button type="button" class="btn btn-quiet" id="retryAiBtn">Retry with AI</button>
+                        </div>
                         <div class="mail-line">
                             <span class="mail-label">From</span>
                             <span class="mail-from" id="mailFrom"></span>
@@ -273,8 +289,30 @@
                             <label class="mail-label" for="mailSubject">Subject</label>
                             <input type="text" id="mailSubject" maxlength="200" />
                         </div>
-                        <label for="mailBody" class="sr-only">Message</label>
-                        <textarea id="mailBody" class="mail-body" maxlength="20000"></textarea>
+                        <div class="mail-body-wrap" id="mailBodyWrap">
+                            <label for="mailBody" class="sr-only">Message</label>
+                            <textarea id="mailBody" class="mail-body" maxlength="20000"></textarea>
+                            <div class="mail-rewrite-overlay" id="mailRewriteOverlay" hidden aria-hidden="true">
+                                <span class="spinner"></span>
+                                <span>Rewriting your email…</span>
+                            </div>
+                        </div>
+                        <div class="mail-meta-bar">
+                            <span class="mail-counts" id="mailCounts">0 words · 0 chars</span>
+                            <div class="mail-quick-tone" aria-label="Quick tone and length">
+                                <select id="quickStyle" aria-label="Tone">
+                                    <option value="professional">Professional</option>
+                                    <option value="friendly">Friendly</option>
+                                    <option value="concise">Concise</option>
+                                    <option value="formal">Formal</option>
+                                </select>
+                                <select id="quickLength" aria-label="Length">
+                                    <option value="short">Short</option>
+                                    <option value="medium">Medium</option>
+                                    <option value="long">Long</option>
+                                </select>
+                            </div>
+                        </div>
 
                         <div class="notice-list" id="draftWarnings"></div>
 
@@ -369,8 +407,15 @@
                         <input type="text" id="subject" maxlength="200" placeholder="Software Engineer – open to opportunities" />
                     </div>
                     <div class="field">
-                        <label for="message">Message</label>
-                        <textarea id="message" rows="9" placeholder="Hi,&#10;&#10;I'm a developer interested in opportunities with your team. I've attached my resume and would love to connect.&#10;&#10;Best,&#10;Your Name"></textarea>
+                        <div class="field-label-row">
+                            <label for="message">Message</label>
+                            <div class="placeholder-chips">
+                                <button type="button" class="chip" id="insertNameBtn" title="Insert recipient full name placeholder">Insert {{name}}</button>
+                                <button type="button" class="chip" id="insertFirstNameBtn" title="Insert recipient first name placeholder">Insert {{first_name}}</button>
+                            </div>
+                        </div>
+                        <textarea id="message" rows="9" placeholder="Hi {{name}},&#10;&#10;I'm a developer interested in opportunities with your team. I've attached my resume and would love to connect.&#10;&#10;Best,&#10;Your Name"></textarea>
+                        <span class="field-hint">Use <code>{{name}}</code> or <code>{{first_name}}</code> to personalize from your CSV's <code>name</code> column.</span>
                     </div>
 
                     <div class="field">
@@ -558,6 +603,15 @@ sarah@startup.io,Sarah</pre>
     <pre class="email-preview" id="historyDialogBody"></pre>
     <div class="notice error" id="historyDialogError" hidden></div>
     <div class="form-actions" id="historyDialogActions"></div>
+</dialog>
+
+<dialog class="modal modal-confirm" id="confirmDialog" aria-labelledby="confirmDialogTitle">
+    <h2 id="confirmDialogTitle">Are you sure?</h2>
+    <p class="modal-sub" id="confirmDialogMessage"></p>
+    <div class="form-actions">
+        <button type="button" class="btn btn-quiet" id="confirmDialogCancel">Cancel</button>
+        <button type="button" class="btn btn-primary" id="confirmDialogOk">Continue</button>
+    </div>
 </dialog>
 
 <div class="toasts" id="toasts" role="status" aria-live="polite"></div>
