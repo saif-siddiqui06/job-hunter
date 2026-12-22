@@ -28,17 +28,26 @@ const state = {
     lastDraftMode: null,
 };
 
+function applyTheme(theme) {
+    const next = theme === "dark" ? "dark" : "light";
+    document.documentElement.dataset.theme = next;
+    document.querySelectorAll("[data-theme-choice]").forEach((btn) => {
+        const active = btn.dataset.themeChoice === next;
+        btn.classList.toggle("active", active);
+        btn.setAttribute("aria-pressed", String(active));
+    });
+    try {
+        localStorage.setItem("applyRocketTheme", next);
+    } catch {
+        // ignore storage errors in private mode
+    }
+}
+
 function initTheme() {
-    const toggle = $("themeToggle");
-    if (!toggle) return;
-    toggle.addEventListener("click", () => {
-        const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
-        document.documentElement.dataset.theme = next;
-        try {
-            localStorage.setItem("applyRocketTheme", next);
-        } catch {
-            // ignore storage errors in private mode
-        }
+    const current = document.documentElement.dataset.theme === "dark" ? "dark" : "light";
+    applyTheme(current);
+    document.querySelectorAll("[data-theme-choice]").forEach((btn) => {
+        btn.addEventListener("click", () => applyTheme(btn.dataset.themeChoice));
     });
 }
 
