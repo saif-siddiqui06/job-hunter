@@ -230,7 +230,7 @@ def _profile_block(profile, data):
         + line("Skills", skills)
         + line("LinkedIn", profile.get("linkedinUrl"))
         + line("GitHub/Portfolio", profile.get("portfolioUrl"))
-        + (f"Experience / resume:\n{profile['experience']}\n" if profile.get("experience") else "Experience / resume: (not provided)\n")
+        + (f"Experience / resume:\n{profile['experience'].strip()[:2200]}\n" if profile.get("experience") else "Experience / resume: (not provided)\n")
         + "</candidate_profile>"
     )
 
@@ -408,7 +408,7 @@ def generate_draft(data, profile, attach_available):
         prompt=build_prompt(data, profile, attach_available),
         schema=DRAFT_SCHEMA,
         schema_name="email_draft",
-        max_output_tokens=2048,
+        max_output_tokens=900,
     )
     try:
         raw, provider = ai.generate_json(request)
@@ -500,7 +500,7 @@ SEQUENCE_PROMPTS = {
 
 def analyze_job_fit(context_text, job_title, profile):
     """Scores how well the candidate's profile matches a job post/message (AI + keyword fallback)."""
-    text = (context_text or "").replace("\r\n", "\n").strip()[:6000]
+    text = (context_text or "").replace("\r\n", "\n").strip()[:2600]
     role = clean_line(job_title, 120) or ""
     if not text and not role:
         raise DraftInputError("Provide a job description or extracted context first.")
@@ -509,7 +509,7 @@ def analyze_job_fit(context_text, job_title, profile):
     profile_blob = " ".join([
         profile.get("headline") or "",
         ", ".join(skills),
-        (profile.get("experience") or "")[:3000],
+        (profile.get("experience") or "")[:1600],
     ])
     if not profile_blob.strip():
         return {
@@ -528,12 +528,13 @@ def analyze_job_fit(context_text, job_title, profile):
             "and one short actionable tip (under 20 words). Be honest and never hallucinate skills."
         ),
         prompt=(
-            f"<candidate_profile>\n{profile_blob[:4000]}\n</candidate_profile>\n\n"
+            f"<candidate_profile>\n{profile_blob[:2200]}\n</candidate_profile>\n\n"
             f"<job_info>\nRole: {role or '(not specified)'}\n{text}\n</job_info>"
         ),
         schema=FIT_SCHEMA,
         schema_name="job_fit",
-        max_output_tokens=800,
+        max_output_tokens=320,
+        low_cost=True,
     )
     try:
         raw, _provider = ai.generate_json(ai_req)
@@ -585,7 +586,8 @@ def polish_draft(subject, body, action, profile):
         ),
         schema=BATCH_SCHEMA,
         schema_name="polished_email",
-        max_output_tokens=1536,
+        max_output_tokens=650,
+        low_cost=True,
     )
     mode = "ai"
     provider = None
@@ -639,11 +641,12 @@ def suggest_subjects(subject, body, job_title, company, profile):
         prompt=(
             f"Role: {role or '(not specified)'}\nCompany: {comp or '(not specified)'}\n"
             f"Name: {name or '(not specified)'}\nTop skills: {', '.join(skills) or '(none)'}\n"
-            f"Current subject: {subject or '(none)'}\nDraft excerpt: {(body or '')[:800]}"
+            f"Current subject: {subject or '(none)'}\nDraft excerpt: {(body or '')[:450]}"
         ),
         schema=SUBJECTS_SCHEMA,
         schema_name="subject_ideas",
-        max_output_tokens=600,
+        max_output_tokens=260,
+        low_cost=True,
     )
     try:
         raw, _provider = ai.generate_json(ai_req)
@@ -671,7 +674,7 @@ def suggest_subjects(subject, body, job_title, company, profile):
 
 def generate_reply_draft(recruiter_message, profile, style="professional"):
     """Writes a smart reply to a recruiter's message using saved CTC/notice/location/availability."""
-    msg = (recruiter_message or "").replace("\r\n", "\n").strip()[:6000]
+    msg = (recruiter_message or "").replace("\r\n", "\n").strip()[:2400]
     if len(msg) < 10:
         raise DraftInputError("Paste the recruiter's message first.")
     tone = style if style in STYLES else "professional"
@@ -685,7 +688,7 @@ def generate_reply_draft(recruiter_message, profile, style="professional"):
         f"Expected CTC / salary: {profile.get('expectedCtc') or '(not set)'}",
         f"Availability / interview slots: {profile.get('availability') or '(not set)'}",
         f"Skills: {', '.join(profile.get('skills') or []) or '(not set)'}",
-        f"Experience summary: {(profile.get('experience') or '')[:2000] or '(not set)'}",
+        f"Experience summary: {(profile.get('experience') or '')[:1200] or '(not set)'}",
     ]
     ai_req = ai.StructuredRequest(
         system=(
@@ -702,7 +705,7 @@ def generate_reply_draft(recruiter_message, profile, style="professional"):
         ),
         schema=DRAFT_SCHEMA,
         schema_name="reply_email",
-        max_output_tokens=1536,
+        max_output_tokens=700,
     )
     mode = "ai"
     provider = None
@@ -758,7 +761,7 @@ def generate_followup(previous_subject, previous_body, recipient_email, profile,
     step = max(1, min(3, step))
 
     prev_subject = clean_line(previous_subject, MAX_SUBJECT_CHARS) or ""
-    prev_body = (previous_body or "").replace("\r\n", "\n").strip()[:4000]
+    prev_body = (previous_body or "").replace("\r\n", "\n").strip()[:1200]
     recipient = clean_line(recipient_email, 254) or ""
     name = (profile.get("fullName") or "").strip()
 
@@ -779,7 +782,8 @@ def generate_followup(previous_subject, previous_body, recipient_email, profile,
         prompt="\n\n".join(prompt_parts),
         schema=FOLLOWUP_SCHEMA,
         schema_name="followup_email",
-        max_output_tokens=1024,
+        max_output_tokens=480,
+        low_cost=True,
     )
 
     warnings = []
@@ -877,7 +881,7 @@ def generate_batch_draft(payload, profile, attach_available):
         f"Name: {profile.get('fullName') or '(not set)'}",
         f"Headline: {profile.get('headline') or '(not set)'}",
         f"Skills: {', '.join(profile.get('skills') or []) or '(not set)'}",
-        f"Experience: {(profile.get('experience') or '').strip()[:3000] or '(not set)'}",
+        f"Experience: {(profile.get('experience') or '').strip()[:1500] or '(not set)'}",
     ]
     goal_lines = [
         f"Target role(s): {role or '(general outreach)'}",
@@ -899,7 +903,7 @@ def generate_batch_draft(payload, profile, attach_available):
         ),
         schema=BATCH_SCHEMA,
         schema_name="batch_email",
-        max_output_tokens=1536,
+        max_output_tokens=750,
     )
 
     warnings = []

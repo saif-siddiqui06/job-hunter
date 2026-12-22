@@ -19,12 +19,14 @@ Configuration (environment only; never sent to the browser):
     OLLAMA_URL, OLLAMA_MODEL, OLLAMA_VISION_MODEL
 """
 import base64
+import hashlib
 import json
 import logging
 import os
 import re
 import threading
 import time
+from collections import OrderedDict
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Optional
@@ -37,6 +39,8 @@ AUTO_ORDER = ("gemini", "ollama", "openai")  # free tier first, then local, then
 DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
 DEFAULT_GEMINI_FALLBACKS = ("gemini-3.1-flash-lite", "gemini-4-hydrogen")
 PROBE_CACHE_SECONDS = 30
+RESPONSE_CACHE_TTL_SECONDS = 900  # 15 min SHA-256 response cache (saves duplicate calls)
+RESPONSE_CACHE_MAX_ENTRIES = 128
 
 USER_MESSAGES = {
     "not_configured": "AI generation is not configured. Add GEMINI_API_KEY on the server.",
@@ -58,6 +62,15 @@ _last_outcome = {
     "checkedAt": None,
 }
 _probe_cache = {"at": 0.0, "data": None}
+_response_cache = OrderedDict()
+_usage_stats = {
+    "requests": 0,
+    "cacheHits": 0,
+    "promptTokens": 0,
+    "outputTokens": 0,
+    "totalTokens": 0,
+    "estimatedTokensSaved": 0,
+}
 
 
 class AIUnavailable(Exception):
@@ -84,7 +97,9 @@ class StructuredRequest:
     schema_name: str
     image: Optional[bytes] = None
     image_mime: Optional[str] = None
-    max_output_tokens: int = 4096
+    max_output_tokens: int = 1200
+    low_cost: bool = False
+    cache: bool = True
 
 
 def _utc_now():
@@ -165,6 +180,65 @@ def _extract_error_detail(response):
     return (response.text or "")[:300]
 
 
+def _compact_prompt(text):
+    """Collapses excess blank lines & trailing spaces to shave wasted input tokens without altering meaning."""
+    if not text:
+        return ""
+    lines = [re.sub(r"[ \t]+", " ", line).strip() for line in text.replace("\r\n", "\n").splitlines()]
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
+
+
+def _request_cache_key(request):
+    h = hashlib.sha256()
+    h.update(request.schema_name.encode("utf-8"))
+    h.update(b"\0")
+    h.update(_compact_prompt(request.system).encode("utf-8"))
+    h.update(b"\0")
+    h.update(_compact_prompt(request.prompt).encode("utf-8"))
+    h.update(b"\0")
+    h.update(b"low" if request.low_cost else b"std")
+    if request.image:
+        h.update(b"\0")
+        h.update(hashlib.sha256(request.image).digest())
+    return h.hexdigest()
+
+
+def _cache_get(key):
+    with _status_lock:
+        entry = _response_cache.get(key)
+        if not entry:
+            return None
+        ts, data, provider, est_tokens = entry
+        if (time.monotonic() - ts) > RESPONSE_CACHE_TTL_SECONDS:
+            _response_cache.pop(key, None)
+            return None
+        _response_cache.move_to_end(key)
+        _usage_stats["cacheHits"] += 1
+        _usage_stats["estimatedTokensSaved"] += est_tokens
+        return data, provider
+
+
+def _cache_put(key, data, provider, est_tokens):
+    with _status_lock:
+        _response_cache[key] = (time.monotonic(), data, provider, est_tokens)
+        _response_cache.move_to_end(key)
+        while len(_response_cache) > RESPONSE_CACHE_MAX_ENTRIES:
+            _response_cache.popitem(last=False)
+
+
+def _record_usage(prompt_tokens=0, output_tokens=0, total_tokens=0):
+    with _status_lock:
+        _usage_stats["requests"] += 1
+        _usage_stats["promptTokens"] += int(prompt_tokens or 0)
+        _usage_stats["outputTokens"] += int(output_tokens or 0)
+        _usage_stats["totalTokens"] += int(total_tokens or (int(prompt_tokens or 0) + int(output_tokens or 0)))
+
+
+def _estimate_tokens(request):
+    chars = len(request.system or "") + len(request.prompt or "") + (258 if request.image else 0)
+    return max(120, chars // 4 + 120)
+
+
 def _classify_gemini_error(status_code, detail):
     upper = (detail or "").upper()
     if status_code in (401, 403) or any(
@@ -178,7 +252,7 @@ def _classify_gemini_error(status_code, detail):
         return "model_unavailable"
     if status_code == 400 and any(
         token in upper
-        for token in ("SCHEMA", "PROPERTYORDERING", "GENERATIONCONFIG", "RESPONSE_SCHEMA", "ADDITIONALPROPERTIES", "RESPONSEMIMETYPE")
+        for token in ("SCHEMA", "PROPERTYORDERING", "GENERATIONCONFIG", "RESPONSE_SCHEMA", "ADDITIONALPROPERTIES", "RESPONSEMIMETYPE", "THINKING")
     ):
         return "schema_error"
     if status_code in (500, 502, 503, 504):
@@ -289,20 +363,25 @@ class GeminiProvider(Provider):
         parts = []
         if request.image is not None:
             parts.append({"inlineData": {"mimeType": request.image_mime, "data": base64.b64encode(request.image).decode("ascii")}})
-        parts.append({"text": request.prompt})
+        parts.append({"text": _compact_prompt(request.prompt)})
 
-        system_text = request.system
+        system_text = _compact_prompt(request.system)
+        # Tight output token cap avoids paying for runaway generation or unused 8,192-token floor.
+        token_cap = max(256, min(int(request.max_output_tokens or 1200), 4096))
         gen_config = {
             "responseMimeType": "application/json",
-            "temperature": 0.3,
-            "maxOutputTokens": max(request.max_output_tokens, 8192),  # thinking tokens count here too
+            "temperature": 0.25 if request.low_cost else 0.3,
+            "maxOutputTokens": token_cap,
         }
         if use_schema:
             gen_config["responseSchema"] = to_gemini_schema(request.schema)
+            if request.low_cost:
+                # Minimize thinking overhead on simple structured tasks (retried without it on HTTP 400).
+                gen_config["thinkingConfig"] = {"thinkingBudget": 0}
         else:
             system_text = (
                 f"{system_text}\n\n"
-                f"Return ONLY a valid JSON object matching this schema:\n{json.dumps(request.schema)}"
+                f"Return ONLY valid JSON matching:\n{json.dumps(request.schema, separators=(',', ':'))}"
             )
 
         body = {
@@ -318,6 +397,13 @@ class GeminiProvider(Provider):
             json=body,
             timeout=(5, 60),
         )
+        usage = payload.get("usageMetadata") or {}
+        if usage:
+            _record_usage(
+                usage.get("promptTokenCount", 0),
+                usage.get("candidatesTokenCount", 0),
+                usage.get("totalTokenCount", 0),
+            )
         candidates = payload.get("candidates") or []
         if not candidates:
             reason = (payload.get("promptFeedback") or {}).get("blockReason", "no candidates")
@@ -554,7 +640,13 @@ def _user_message_for(code):
 
 
 def generate_json(request):
-    """Returns (data, provider_name). Raises AIUnavailable with .code when every provider fails."""
+    """Returns (data, provider_name). Checks SHA-256 response cache first to save API tokens."""
+    cache_key = _request_cache_key(request) if request.cache else None
+    if cache_key:
+        hit = _cache_get(cache_key)
+        if hit is not None:
+            return hit
+
     candidates = [provider for provider in provider_chain() if provider.can_handle(request)]
     if not candidates:
         message = _user_message_for("not_configured")
@@ -567,6 +659,8 @@ def generate_json(request):
         try:
             data = provider.generate_json(request)
             _record_outcome("ok", code=None, provider=provider.name, model=provider.last_model, message=None)
+            if cache_key:
+                _cache_put(cache_key, data, provider.name, _estimate_tokens(request))
             return data, provider.name
         except ProviderError as exc:
             last_error = exc
@@ -586,6 +680,7 @@ def get_status(probe=False, force_probe=False):
     gemini = PROVIDERS["gemini"]
     with _status_lock:
         last = dict(_last_outcome)
+        usage = dict(_usage_stats)
 
     result = {
         "configured": bool(configured),
@@ -598,6 +693,7 @@ def get_status(probe=False, force_probe=False):
         "message": USER_MESSAGES["not_configured"] if not configured else last["message"],
         "activeModel": last["model"],
         "checkedAt": last["checkedAt"],
+        "tokenUsage": usage,
     }
 
     if probe and gemini in chain:
