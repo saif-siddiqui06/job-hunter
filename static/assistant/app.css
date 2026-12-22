@@ -1707,3 +1707,180 @@ input.needs-attention, textarea.needs-attention {
 @media (max-width: 720px) {
     .queue-banner { flex-direction: column; align-items: flex-start; }
 }
+
+/* ========== VIVID MOTION & MICRO-INTERACTIONS ========== */
+
+/* #1 Confetti Burst & Send Rocket Launch */
+.fx-burst {
+    position: fixed;
+    z-index: 250;
+    width: 0;
+    height: 0;
+    pointer-events: none;
+}
+.fx-burst span {
+    position: absolute;
+    left: 0;
+    top: 0;
+    border-radius: 999px;
+    animation: fx-particle 0.72s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+@keyframes fx-particle {
+    0% { transform: translate(-50%, -50%) scale(1) rotate(0deg); opacity: 1; }
+    100% { transform: translate(calc(-50% + var(--dx)), calc(-50% + var(--dy))) scale(0.2) rotate(var(--rot)); opacity: 0; }
+}
+.btn-send svg { transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.25s; }
+.btn-send.launching svg {
+    animation: rocket-launch 0.55s cubic-bezier(0.4, 0, 0.2, 1) forwards;
+}
+@keyframes rocket-launch {
+    0% { transform: translate(0, 0) scale(1); opacity: 1; }
+    35% { transform: translate(-3px, 3px) scale(0.92); opacity: 1; }
+    100% { transform: translate(26px, -26px) scale(1.25); opacity: 0; }
+}
+.btn-send.sent {
+    background: linear-gradient(135deg, #059669, #10b981);
+    animation: check-pop 0.42s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+@keyframes check-pop {
+    0% { transform: scale(0.9); }
+    60% { transform: scale(1.06); }
+    100% { transform: scale(1); }
+}
+
+/* #2 AI Typing Glow */
+textarea.is-typing,
+.seq-preview-card pre.is-typing {
+    box-shadow: inset 0 0 0 1.5px rgba(91, 91, 246, 0.38);
+    background-image: linear-gradient(180deg, rgba(91, 91, 246, 0.04), transparent 60%);
+    transition: box-shadow 0.2s ease;
+}
+
+/* #3 Animated Follow-Up Sequence Progress Line, Bell Ring & Directional Slide */
+.seq-line {
+    position: relative;
+    overflow: hidden;
+    flex: 1;
+    height: 3px;
+    background: var(--line-2);
+    border-radius: 999px;
+}
+.seq-line-fill {
+    display: block;
+    width: 100%;
+    height: 100%;
+    background: var(--accent-grad);
+    transform-origin: left;
+    transform: scaleX(0);
+    transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.seq-line-fill.filled { transform: scaleX(1); }
+.seq-step.completed .seq-dot {
+    background: var(--good);
+    color: white;
+}
+.seq-preview-card.slide-forward {
+    animation: seq-in-right 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.seq-preview-card.slide-back {
+    animation: seq-in-left 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+}
+@keyframes seq-in-right {
+    from { opacity: 0; transform: translateX(22px) scale(0.98); }
+    to { opacity: 1; transform: translateX(0) scale(1); }
+}
+@keyframes seq-in-left {
+    from { opacity: 0; transform: translateX(-22px) scale(0.98); }
+    to { opacity: 1; transform: translateX(0) scale(1); }
+}
+.followup-alert-card .followup-alert-icon svg {
+    animation: bell-ring 2.6s ease-in-out infinite;
+    transform-origin: top center;
+}
+@keyframes bell-ring {
+    0%, 72%, 100% { transform: rotate(0deg); }
+    76% { transform: rotate(12deg); }
+    80% { transform: rotate(-10deg); }
+    84% { transform: rotate(7deg); }
+    88% { transform: rotate(-4deg); }
+}
+
+/* #4 Sliding Sidebar Indicator */
+.nav { position: relative; }
+.nav-indicator {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 0;
+    height: 40px;
+    border-radius: 12px;
+    background: var(--side-active-bg);
+    border: 1px solid var(--side-active-border);
+    pointer-events: none;
+    opacity: 0;
+    transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1), height 0.25s ease, opacity 0.2s ease;
+}
+.nav-item { position: relative; z-index: 1; }
+.nav-item.active { background: transparent; border-color: transparent; }
+@media (max-width: 860px) {
+    .nav-indicator { display: none; }
+    .nav-item.active { background: var(--side-active-bg); border: 1px solid var(--side-active-border); }
+}
+
+/* #5 Spotlight Card Glow + Staggered Entrance */
+.stat-tile, .action-card, .kanban-card { position: relative; overflow: hidden; }
+.stat-tile::after, .action-card::after, .kanban-card::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: radial-gradient(240px circle at var(--mx, -200px) var(--my, -200px), rgba(99, 102, 241, 0.13), transparent 60%);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.22s ease;
+}
+.stat-tile:hover::after, .action-card:hover::after, .kanban-card:hover::after { opacity: 1; }
+.fx-stagger {
+    animation: fx-stagger-in 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes fx-stagger-in {
+    from { opacity: 0; transform: translateY(10px) scale(0.985); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.kanban-card.promoted {
+    animation: stage-celebrate 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+}
+@keyframes stage-celebrate {
+    0% { transform: scale(0.94); box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.45); }
+    50% { transform: scale(1.03); box-shadow: 0 0 0 10px rgba(16, 185, 129, 0); }
+    100% { transform: scale(1); }
+}
+
+/* #6 Drag-Drop Lift & Liquid Bulk Progress Bar */
+.source-box.dragging, .dropzone.dragging {
+    transform: scale(1.015);
+    box-shadow: 0 0 0 4px var(--accent-ring), 0 14px 32px -14px rgba(91, 91, 246, 0.4);
+    transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.2s ease;
+}
+.progress-bar {
+    background: linear-gradient(90deg, #5b5bf6, #8b5cf6, #ec4899, #5b5bf6);
+    background-size: 260% 100%;
+    animation: liquid-wave 1.8s linear infinite;
+}
+@keyframes liquid-wave {
+    0% { background-position: 0% 50%; }
+    100% { background-position: 260% 50%; }
+}
+
+/* #7 Radial Theme View Transition */
+::view-transition-old(root),
+::view-transition-new(root) {
+    animation: none;
+    mix-blend-mode: normal;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .fx-burst, .nav-indicator { display: none !important; }
+    .followup-alert-card .followup-alert-icon svg,
+    .progress-bar,
+    .fx-stagger { animation: none !important; }
+}

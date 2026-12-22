@@ -1,5 +1,6 @@
 // Email pane: editable preview, attachment, rewrite, save, copy and the explicit Send.
 import { $, EMAIL_RE, api, confirmDialog, el, formatTime, hideNotice, newRequestKey, renderNotices, setBusy, showNotice, toast } from "./util.js";
+import { burstConfetti, typeReveal } from "./motion.js";
 import { currentProfile, hasResume, onProfileChange, uploadResume } from "./profile.js";
 import { gmailStatus, methodLabel, onGmailChange, openGmailDialog, refreshGmail } from "./gmail.js";
 import { collectDetails } from "./review.js";
@@ -130,10 +131,11 @@ let sendContent = [];
 const sendLabel = () => sendContent.map((node) => node.cloneNode(true));
 
 /** Puts a generated (or reopened) draft into the composer. */
-export function showDraft(draft, { to = "", regenerate = false, status = "draft" } = {}) {
+export function showDraft(draft, { to = "", regenerate = false, status = "draft", animate = true } = {}) {
     if (!regenerate || !$("mailTo").value.trim()) $("mailTo").value = to || "";
     $("mailSubject").value = draft.subject || "";
-    $("mailBody").value = draft.body || "";
+    const bodyEl = $("mailBody");
+    const targetBody = draft.body || "";
     if (!state.attachTouched) $("attachResume").checked = Boolean(draft.attachResume) && hasResume();
     const isTemplate = draft.mode === "template";
     const warnings = isTemplate ? (draft.warnings || []).slice(1) : (draft.warnings || []);
@@ -147,7 +149,23 @@ export function showDraft(draft, { to = "", regenerate = false, status = "draft"
     renderFrom();
     updateCounts();
     syncToneControls();
-    requestAnimationFrame(autoGrow);
+    if (animate && status === "draft" && targetBody) {
+        typeReveal(bodyEl, targetBody, {
+            durationMs: 480,
+            isTextarea: true,
+            onStep: () => {
+                autoGrow();
+                updateCounts();
+            },
+            onDone: () => {
+                autoGrow();
+                updateCounts();
+            },
+        });
+    } else {
+        bodyEl.value = targetBody;
+        requestAnimationFrame(autoGrow);
+    }
 }
 
 export function resetComposer() {
@@ -192,6 +210,8 @@ async function send() {
 
     const button = $("sendMailBtn");
     state.sending = true;
+    button.classList.add("launching");
+    setTimeout(() => button.classList.remove("launching"), 560);
     setBusy(button, true, "Sending");
     $("regenerateBtn").disabled = true;
     $("saveDraftBtn").disabled = true;
@@ -228,6 +248,7 @@ async function send() {
         setBusy(button, false);
         setSent(true);
         setStatusPill("sent");
+        burstConfetti(button, { count: 22 });
         const when = data.sentAt ? ` at ${formatTime(data.sentAt)}` : "";
         const message = data.alreadySent ? `This email was already sent${when}, so it wasn't sent again.` : `Email sent to ${to}${when}.`;
         showNotice(notice(), "success", message, { label: "Write another", onClick: hooks.newEmail });
