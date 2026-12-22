@@ -510,6 +510,27 @@ $("sourcePeek").addEventListener("click", () => {
     goTo("input");
     $("pasteInput").focus();
 });
+document.addEventListener("keydown", (event) => {
+    // Alt+N starts a new email from anywhere (Ctrl+N is reserved by Chrome for a new window).
+    if (event.altKey && !event.ctrlKey && !event.metaKey && event.key.toLowerCase() === "n") {
+        event.preventDefault();
+        newEmail();
+        return;
+    }
+    // Ctrl+Enter / Cmd+Enter triggers Send when viewing the ready email composer even outside a field.
+    if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
+        const anyModalOpen = Boolean(document.querySelector("dialog[open]"));
+        if (anyModalOpen) return;
+        const target = event.target instanceof Element ? event.target : null;
+        if (target && (target.closest("#inputCard") || target.closest("#reviewCard") || target.closest("#mailForm") || target.closest("#view-batch"))) {
+            return; // handled by the local container listener
+        }
+        if (currentView() === "compose" && state.step === "compose" && !$("mailForm").hidden && !state.sending && !state.sent) {
+            event.preventDefault();
+            $("sendMailBtn").click();
+        }
+    }
+});
 $("reviewCard").addEventListener("keydown", (event) => {
     if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
         event.preventDefault();

@@ -1668,3 +1668,25 @@ input.needs-attention, textarea.needs-attention {
     .crm-row { grid-template-columns: 1fr; }
     .followup-alert-card { flex-direction: column; align-items: flex-start; }
 }
+
+/* Keyboard Shortcut Badges on Buttons */
+.btn-kbd {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 6px;
+    margin-left: 2px;
+    border-radius: 6px;
+    font: 600 10.5px/1.2 var(--mono);
+    letter-spacing: 0.01em;
+    background: var(--surface-3);
+    border: 1px solid var(--line-2);
+    color: var(--ink-2);
+}
+.btn-kbd.on-primary {
+    background: rgba(255, 255, 255, 0.2);
+    border-color: rgba(255, 255, 255, 0.28);
+    color: white;
+}
+@media (max-width: 640px) {
+    .btn-kbd { display: none; }
+}

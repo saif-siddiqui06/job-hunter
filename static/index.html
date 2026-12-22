@@ -239,9 +239,10 @@
                         <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><polyline points="9 17 4 12 9 7"/><path d="M20 18v-2a4 4 0 0 0-4-4H4"/></svg>
                         Reply to recruiter
                     </button>
-                    <button type="button" class="btn btn-quiet" id="newEmailBtn">
+                    <button type="button" class="btn btn-quiet" id="newEmailBtn" title="New email (Alt+N)">
                         <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
                         New email
+                        <kbd class="btn-kbd">Alt+N</kbd>
                     </button>
                 </div>
             </header>
@@ -303,9 +304,10 @@
                         </button>
                         <input type="file" id="shotInput" accept="image/png,image/jpeg,image/webp" hidden />
                         <span class="source-hint" id="pasteCount">Ctrl + Enter to extract &amp; write</span>
-                        <button type="button" class="btn btn-primary btn-lg" id="analyzeBtn">
+                        <button type="button" class="btn btn-primary btn-lg" id="analyzeBtn" title="Extract details & write email (Ctrl+Enter)">
                             <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.9 4.6 4.6 1.9-4.6 1.9L12 16l-1.9-4.6-4.6-1.9 4.6-1.9z"/></svg>
                             Extract &amp; write email
+                            <kbd class="btn-kbd on-primary">Ctrl+↵</kbd>
                         </button>
                     </div>
                     <div class="examples">
@@ -535,9 +537,10 @@
                                 <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>
                                 Copy
                             </button>
-                            <button type="button" class="btn btn-primary btn-send" id="sendMailBtn">
+                            <button type="button" class="btn btn-primary btn-send" id="sendMailBtn" title="Send email (Ctrl+Enter)">
                                 Send
                                 <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4z"/></svg>
+                                <kbd class="btn-kbd on-primary">Ctrl+↵</kbd>
                             </button>
                         </div>
                         <div class="mail-more">
@@ -668,9 +671,10 @@
                                 <input type="checkbox" id="batchAiPersonalize" checked />
                                 Greet with <code>{{first_name}}</code>
                             </label>
-                            <button type="button" class="btn btn-primary" id="batchAiGenerateBtn">
+                            <button type="button" class="btn btn-primary" id="batchAiGenerateBtn" title="Generate bulk email (Ctrl+Enter)">
                                 <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.9 4.6 4.6 1.9-4.6 1.9L12 16l-1.9-4.6-4.6-1.9 4.6-1.9z"/></svg>
                                 Generate with AI
+                                <kbd class="btn-kbd on-primary">Ctrl+↵</kbd>
                             </button>
                         </div>
                         <div class="notice" id="batchAiNotice" role="alert" hidden></div>
@@ -974,7 +978,10 @@ sarah@startup.io,Sarah</pre>
         </select>
     </div>
     <div class="notice" id="replyNotice" role="alert" hidden></div>
-    <button type="button" class="btn btn-primary btn-block" id="replyGenerateBtn">Draft reply</button>
+    <button type="button" class="btn btn-primary btn-block" id="replyGenerateBtn" title="Draft reply (Ctrl+Enter)">
+        Draft reply
+        <kbd class="btn-kbd on-primary">Ctrl+↵</kbd>
+    </button>
 </dialog>
 
 <dialog class="modal modal-wide" id="templatesDialog" aria-labelledby="templatesDialogTitle">

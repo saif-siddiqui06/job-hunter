@@ -134,6 +134,13 @@ function initReplyDialog() {
         $("replyInput").focus();
     });
 
+    $("replyInput").addEventListener("keydown", (event) => {
+        if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+            event.preventDefault();
+            $("replyGenerateBtn").click();
+        }
+    });
+
     $("replyGenerateBtn").addEventListener("click", async () => {
         const message = $("replyInput").value.trim();
         const notice = $("replyNotice");

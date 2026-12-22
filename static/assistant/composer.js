@@ -390,6 +390,12 @@ export function initComposer(sharedState, sharedHooks) {
     });
 
     $("sendMailBtn").addEventListener("click", send);
+    $("mailForm").addEventListener("keydown", (event) => {
+        if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+            event.preventDefault();
+            if (!state.sending && !state.sent) send();
+        }
+    });
     $("saveDraftBtn").addEventListener("click", saveDraft);
     $("copyBtn").addEventListener("click", copyEmail);
     $("regenerateBtn").addEventListener("click", () => hooks.generate({ regenerate: true }));

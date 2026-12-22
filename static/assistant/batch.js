@@ -364,6 +364,16 @@ export function initBatch() {
     });
 
     if ($("batchAiGenerateBtn")) $("batchAiGenerateBtn").addEventListener("click", generateBulkEmail);
+    for (const id of ["batchAiRole", "batchAiCompany", "batchAiPurpose"]) {
+        if ($(id)) {
+            $(id).addEventListener("keydown", (event) => {
+                if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+                    event.preventDefault();
+                    generateBulkEmail();
+                }
+            });
+        }
+    }
     $("subject").addEventListener("input", renderSamplePreview);
     $("message").addEventListener("input", renderSamplePreview);
     $("emailForm").addEventListener("submit", sendBatch);
