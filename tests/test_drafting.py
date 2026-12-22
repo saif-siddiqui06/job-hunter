@@ -173,3 +173,66 @@ def test_draft_validation(client):
     response = client.post(DRAFT, json={"recipientEmail": "a@b.com"}, headers=APP_HEADERS)
     assert response.status_code == 400
     assert "what this email is about" in response.get_json()["error"]
+
+
+def test_api_key_invalid_reports_specific_warning(client, fake_ai):
+    save_profile(client)
+    fake_ai.queue(ai.AIUnavailable("Key rejected.", code="api_key_invalid"))
+    data = client.post(DRAFT, json=context(), headers=APP_HEADERS).get_json()
+    draft = data["draft"]
+    assert draft["mode"] == "template"
+    assert draft["aiErrorCode"] == "api_key_invalid"
+    assert "GEMINI_API_KEY" in draft["warnings"][0]
+    record = history.get_activity(data["historyId"])
+    assert record["generation_mode"] == "template"
+    assert record["ai_error_code"] == "api_key_invalid"
+
+
+def test_generate_follow_up_uses_ai_and_falls_back(client, fake_ai):
+    save_profile(client)
+    fake_ai.queue({"subject": "Following up: Data Analyst", "body": "Hello Sarah,\n\nChecking in on the Data Analyst role."})
+    res = client.post("/api/generate-follow-up", json={"subject": "Application for Data Analyst", "body": "Initial note", "recipient": "sarah@example.com"}, headers=APP_HEADERS)
+    assert res.status_code == 200
+    payload = res.get_json()
+    assert payload["mode"] == "ai"
+    assert payload["subject"] == "Following up: Data Analyst"
+    assert "Saif Siddiqui" in payload["body"]
+
+    fake_ai.queue(ai.AIUnavailable("Quota hit.", code="quota_exceeded"))
+    res2 = client.post("/api/generate-follow-up", json={"subject": "Application for Data Analyst", "body": "Initial note"}, headers=APP_HEADERS)
+    payload2 = res2.get_json()
+    assert payload2["mode"] == "template"
+    assert payload2["aiErrorCode"] == "quota_exceeded"
+    assert "Following up" in payload2["subject"]
+
+
+def test_batch_generate_uses_ai_and_falls_back(client, fake_ai):
+    save_profile(client)
+    upload_resume(client)
+    fake_ai.queue({"subject": "Backend Developer – Saif Siddiqui", "body": "Hello there,\n\nI build APIs with SQL and Python."})
+    res = client.post(
+        "/api/batch/generate",
+        json={"role": "Backend Developer", "purpose": "Cold outreach to recruiters", "style": "concise", "length": "short", "personalizeName": True},
+        headers=APP_HEADERS,
+    )
+    assert res.status_code == 200
+    draft = res.get_json()["draft"]
+    assert draft["mode"] == "ai"
+    assert draft["subject"] == "Backend Developer – Saif Siddiqui"
+    assert "{{first_name}}" in draft["body"]
+    assert "Saif Siddiqui" in draft["body"]
+    assert draft["warnings"] == []  # {{first_name}} is allowed, not flagged as bracket placeholder
+
+    # Fallback when AI fails with invalid key
+    fake_ai.queue(ai.AIUnavailable("Key rejected.", code="api_key_invalid"))
+    res2 = client.post("/api/batch/generate", json={"role": "Data Analyst", "personalizeName": True}, headers=APP_HEADERS)
+    assert res2.status_code == 200
+    draft2 = res2.get_json()["draft"]
+    assert draft2["mode"] == "template"
+    assert draft2["aiErrorCode"] == "api_key_invalid"
+    assert "{{first_name}}" in draft2["body"]
+    assert "GEMINI_API_KEY" in draft2["warnings"][0]
+
+    # Validation requires at least one pitch field
+    bad = client.post("/api/batch/generate", json={}, headers=APP_HEADERS)
+    assert bad.status_code == 400

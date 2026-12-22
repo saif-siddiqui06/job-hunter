@@ -53,7 +53,7 @@ def test_gemini_request_and_parse(monkeypatch, captured):
     captured.responses.append(FakeResponse({"candidates": [{"content": {"parts": [{"text": "thinking", "thought": True}, {"text": '{"ok": true}'}]}}]}))
     assert GeminiProvider().generate_json(request_with_image()) == {"ok": True}
     url, kwargs = captured[0]
-    assert url.endswith("/gemini-flash-latest:generateContent")
+    assert url.endswith(f"/{ai.DEFAULT_GEMINI_MODEL}:generateContent")
     assert kwargs["headers"] == {"x-goog-api-key": "gk"}
     body = kwargs["json"]
     assert body["contents"][0]["parts"][0]["inlineData"] == {"mimeType": "image/png", "data": base64.b64encode(b"img").decode()}
@@ -67,7 +67,64 @@ def test_gemini_falls_back_to_lighter_model_when_busy(monkeypatch, captured):
         FakeResponse({"candidates": [{"content": {"parts": [{"text": '{"ok": 1}'}]}}]}),
     ])
     assert GeminiProvider().generate_json(request_with_image()) == {"ok": 1}
-    assert captured[1][0].endswith("/gemini-flash-lite-latest:generateContent")
+    assert captured[1][0].endswith(f"/{ai.DEFAULT_GEMINI_FALLBACKS[0]}:generateContent")
+
+
+def test_gemini_falls_back_on_404_model_unavailable(monkeypatch, captured):
+    monkeypatch.setenv("GEMINI_API_KEY", "gk")
+    monkeypatch.setenv("GEMINI_MODEL", "retired-model")
+    captured.responses.extend([
+        FakeResponse({"error": {"status": "NOT_FOUND", "message": "model not found"}}, status=404),
+        FakeResponse({"candidates": [{"content": {"parts": [{"text": '{"ok": 2}'}]}}]}),
+    ])
+    assert GeminiProvider().generate_json(request_with_image()) == {"ok": 2}
+    assert captured[0][0].endswith("/retired-model:generateContent")
+    assert captured[1][0].endswith(f"/{ai.DEFAULT_GEMINI_FALLBACKS[0]}:generateContent")
+
+
+def test_gemini_rotates_to_backup_key_when_primary_rejected(monkeypatch, captured):
+    monkeypatch.setenv("GEMINI_API_KEYS", "bad-key-123456, good-key-654321")
+    captured.responses.extend([
+        FakeResponse({"error": {"status": "INVALID_ARGUMENT", "message": "API key not valid", "details": [{"reason": "API_KEY_INVALID"}]}}, status=400),
+        FakeResponse({"candidates": [{"content": {"parts": [{"text": '{"ok": 3}'}]}}]}),
+    ])
+    assert GeminiProvider().generate_json(request_with_image()) == {"ok": 3}
+    assert len(captured) == 2  # skipped retrying dead key across fallback models
+    assert captured[0][1]["headers"]["x-goog-api-key"] == "bad-key-123456"
+    assert captured[1][1]["headers"]["x-goog-api-key"] == "good-key-654321"
+
+
+def test_gemini_retries_without_schema_on_schema_error(monkeypatch, captured):
+    monkeypatch.setenv("GEMINI_API_KEY", "gk")
+    captured.responses.extend([
+        FakeResponse({"error": {"status": "INVALID_ARGUMENT", "message": "Unknown name propertyOrdering in response_schema"}}, status=400),
+        FakeResponse({"candidates": [{"content": {"parts": [{"text": '{"ok": 4}'}]}}]}),
+    ])
+    assert GeminiProvider().generate_json(request_with_image()) == {"ok": 4}
+    assert "responseSchema" in captured[0][1]["json"]["generationConfig"]
+    assert "responseSchema" not in captured[1][1]["json"]["generationConfig"]
+
+
+def test_ai_status_endpoint_and_probe(client, monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "test-secret-key-999")
+    monkeypatch.setenv("AI_PROVIDER", "gemini")
+    data = client.get("/api/ai/status").get_json()
+    assert data["success"] is True
+    assert data["configured"] is True
+    assert data["geminiKeyCount"] == 1
+    assert "test-secret-key-999" not in json.dumps(data)
+
+    monkeypatch.setattr(ai.requests, "get", lambda *a, **kw: FakeResponse({"name": "models/x"}, status=200))
+    probed = client.get("/api/ai/status?probe=1&force=1").get_json()
+    assert probed["status"] == "ok"
+    assert probed["workingKeys"] == 1
+    assert "test-secret-key-999" not in json.dumps(probed)
+
+    monkeypatch.setattr(ai.requests, "get", lambda *a, **kw: FakeResponse({"error": {"status": "UNAUTHENTICATED", "message": "API key not valid"}}, status=403))
+    failed = client.get("/api/ai/status?probe=1&force=1").get_json()
+    assert failed["status"] == "error"
+    assert failed["code"] == "api_key_invalid"
+    assert "test-secret-key-999" not in json.dumps(failed)
 
 
 def test_openai_request_uses_strict_json_schema(monkeypatch, captured):

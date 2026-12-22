@@ -41,6 +41,7 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 from accounts import bp as accounts_bp, require_login
 from email_assistant import bp as email_assistant_bp, require_app_request
 from services import gmail, history
+from services.drafting import generate_followup
 from services.gmail import build_message
 from services.profile import load_profile, load_resume_attachment
 from services.storage import root_path
@@ -101,6 +102,7 @@ app.register_blueprint(accounts_bp)
 app.register_blueprint(email_assistant_bp)
 
 EMAIL_COLUMNS = ("email", "Email", "EMAIL", "e-mail", "E-mail")
+NAME_COLUMNS = ("name", "Name", "NAME", "full_name", "Full Name", "first_name", "First Name")
 GOOGLE_SCOPES = [
     "https://www.googleapis.com/auth/gmail.send",
     "openid",
@@ -127,14 +129,14 @@ def request_too_large(_error):
 def index():
     return send_from_directory("static", "index.html")
 
-def extract_recipients(csv_file):
+def extract_recipient_rows(csv_file):
     csv_content = csv_file.read().decode("utf-8-sig")
     reader = csv.DictReader(io.StringIO(csv_content))
 
     if not reader.fieldnames:
         return []
 
-    recipients = []
+    rows = []
     for row in reader:
         if not row:
             continue
@@ -143,45 +145,42 @@ def extract_recipients(csv_file):
         if not email_val:
             email_val = next(iter(row.values()), "")
 
-        email_val = email_val.strip()
-        if "@" in email_val:
-            recipients.append(email_val)
+        email_val = (email_val or "").strip()
+        if "@" not in email_val:
+            continue
 
-    return recipients
+        name_val = next((row.get(column) for column in NAME_COLUMNS if row.get(column)), "") or ""
+        rows.append({"email": email_val, "name": " ".join(name_val.split())[:120]})
+
+    return rows
+
+
+def extract_recipients(csv_file):
+    return [row["email"] for row in extract_recipient_rows(csv_file)]
+
+
+def personalize_text(template, name):
+    """Replaces {{name}} / {name} / {{first_name}} placeholders safely when present."""
+    if not template or "{" not in template:
+        return template
+    full = (name or "").strip()
+    first = full.split()[0] if full else ""
+    result = template
+    for token in ("{{name}}", "{name}"):
+        if token in result:
+            result = result.replace(token, full or "there")
+    for token in ("{{first_name}}", "{first_name}"):
+        if token in result:
+            result = result.replace(token, first or "there")
+    return result
 
 def normalize_app_password(password):
     return "".join(password.split())
 
 
 def generate_followup_draft(previous_subject, previous_body, recipient_email):
-    subject = previous_subject or "Following up on my previous message"
-    if "follow" not in subject.lower():
-        subject = f"Following up on {subject}"
-
-    body = previous_body.strip() if previous_body else ""
-    if "thank you" not in body.lower():
-        body_text = (
-            f"Hi,\n\n"
-            f"I wanted to follow up on my previous note regarding the opportunity. "
-            f"I am very interested in the role and would appreciate the opportunity to connect. "
-            f"I would be glad to share more information about my background and discuss how I could contribute to the team.\n\n"
-            f"Thank you for your time and consideration. I would be happy to speak briefly if helpful.\n\n"
-            f"Best regards,"
-        )
-    else:
-        body_text = (
-            f"Hi,\n\n"
-            f"I wanted to follow up on my previous message and thank you again for your time. "
-            f"I remain very interested in the opportunity and would welcome a brief conversation to learn more about the role and team.\n\n"
-            f"Please let me know if there is a convenient time to connect.\n\n"
-            f"Best regards,"
-        )
-
-    name = (load_profile().get("fullName") or "").strip()
-    if name:
-        body_text += f"\n{name}"
-
-    return subject, body_text
+    draft = generate_followup(previous_subject, previous_body, recipient_email, load_profile())
+    return draft.subject, draft.body
 
 
 def google_oauth_ready():
@@ -208,9 +207,18 @@ def stream_smtp_progress(server, sender, recipients, subject, message, resume_da
 
     try:
         yield progress_event(type="start", total=total, sent=sent, failed=failed, percent=0)
-        for index, recipient in enumerate(recipients, start=1):
+        for index, entry in enumerate(recipients, start=1):
+            recipient = entry["email"] if isinstance(entry, dict) else entry
+            name = entry.get("name", "") if isinstance(entry, dict) else ""
             try:
-                msg = build_message(sender, recipient, subject, message, resume_data, resume_name)
+                msg = build_message(
+                    sender,
+                    recipient,
+                    personalize_text(subject, name),
+                    personalize_text(message, name),
+                    resume_data,
+                    resume_name,
+                )
                 server.sendmail(sender, recipient, msg.as_string())
                 sent += 1
                 status = "sent"
@@ -243,9 +251,18 @@ def stream_google_progress(credentials, sender, recipients, subject, message, re
     total = len(recipients)
 
     yield progress_event(type="start", total=total, sent=sent, failed=failed, percent=0)
-    for index, recipient in enumerate(recipients, start=1):
+    for index, entry in enumerate(recipients, start=1):
+        recipient = entry["email"] if isinstance(entry, dict) else entry
+        name = entry.get("name", "") if isinstance(entry, dict) else ""
         try:
-            msg = build_message(sender, recipient, subject, message, resume_data, resume_name)
+            msg = build_message(
+                sender,
+                recipient,
+                personalize_text(subject, name),
+                personalize_text(message, name),
+                resume_data,
+                resume_name,
+            )
             raw = base64.urlsafe_b64encode(msg.as_bytes()).decode("utf-8")
             service.users().messages().send(userId="me", body={"raw": raw}).execute()
             sent += 1
@@ -280,12 +297,21 @@ def log_activity_api():
     if not history.STATUS_PATTERN.match(status):
         return jsonify({"success": False, "error": "Unknown status."}), 400
 
-    record = history.add_activity(recipient=recipient[:254], subject=subject[:200], body=body[:20000], status=status)
+    record = history.add_activity(
+        recipient=recipient[:254],
+        subject=subject[:200],
+        body=body[:20000],
+        status=status,
+        scheduled_for=(payload.get("scheduled_for") or "").strip()[:32] or None,
+    )
     return jsonify({"success": True, "activity": history.public_record(record), "activities": history.public_list()})
 
 @app.route("/api/list-activities", methods=["GET"])
 def list_activities_api():
     return jsonify({"success": True, "activities": history.public_list()})
+
+ALLOWED_STAGES = {"", "applied", "replied", "interview", "offer", "rejected"}
+
 
 @app.route("/api/update-activity/<activity_id>", methods=["PATCH"])
 def update_activity_api(activity_id):
@@ -313,6 +339,39 @@ def update_activity_api(activity_id):
         edits = {key: value.strip()[:20000] if isinstance(value, str) else value for key, value in edits.items()}
         changes.update(edits)
 
+    if "stage" in data:
+        stage_val = data["stage"]
+        if not isinstance(stage_val, str) or stage_val.strip().lower() not in ALLOWED_STAGES:
+            return jsonify({"success": False, "error": "Unknown stage."}), 400
+        changes["stage"] = stage_val.strip().lower() or None
+
+    if "follow_up_at" in data:
+        fu = data["follow_up_at"]
+        if fu is None or fu == "":
+            changes["follow_up_at"] = None
+        elif isinstance(fu, str) and len(fu) <= 32:
+            changes["follow_up_at"] = fu.strip()
+        else:
+            return jsonify({"success": False, "error": "Invalid follow-up date."}), 400
+
+    if "scheduled_for" in data:
+        sf = data["scheduled_for"]
+        if sf is None or sf == "":
+            changes["scheduled_for"] = None
+        elif isinstance(sf, str) and len(sf) <= 32:
+            changes["scheduled_for"] = sf.strip()
+        else:
+            return jsonify({"success": False, "error": "Invalid schedule time."}), 400
+
+    if "notes" in data:
+        notes = data["notes"]
+        if notes is None:
+            changes["notes"] = ""
+        elif isinstance(notes, str):
+            changes["notes"] = notes.strip()[:2000]
+        else:
+            return jsonify({"success": False, "error": "Notes must be text."}), 400
+
     if changes:
         history.update_activity(activity_id, **changes)
     return jsonify({"success": True, "activities": history.public_list()})
@@ -333,8 +392,18 @@ def generate_follow_up_api():
         if not previous_body and not previous_subject:
             return jsonify({"success": False, "error": "Provide the previous email subject or body to generate a follow-up."}), 400
 
-        subject, body = generate_followup_draft(previous_subject, previous_body, recipient_email)
-        return jsonify({"success": True, "subject": subject, "body": body, "recipient": recipient_email})
+        sequence_step = payload.get("sequenceStep", 1)
+        draft = generate_followup(previous_subject, previous_body, recipient_email, load_profile(), sequence_step=sequence_step)
+        return jsonify({
+            "success": True,
+            "subject": draft.subject,
+            "body": draft.body,
+            "recipient": recipient_email,
+            "mode": draft.mode,
+            "warnings": draft.warnings,
+            "aiErrorCode": draft.aiErrorCode,
+            "aiError": draft.aiError,
+        })
     except Exception:
         logger.exception("Follow-up generation failed")
         return jsonify({"success": False, "error": "Could not generate a follow-up right now."}), 500
@@ -435,7 +504,7 @@ def send_emails():
             return jsonify({"success": False, "error": "Missing required fields"}), 400
 
         # Parse CSV
-        emails_list = extract_recipients(csv_file)
+        emails_list = extract_recipient_rows(csv_file)
 
         if not emails_list:
             return jsonify({"success": False, "error": "No valid emails in CSV"}), 400
@@ -447,7 +516,8 @@ def send_emails():
             resume_data = resume_file.read()
             resume_name = resume_file.filename
         elif request.form.get("use_profile_resume") == "1":
-            stored = load_resume_attachment()
+            resume_id = request.form.get("resume_id") or None
+            stored = load_resume_attachment(resume_id=resume_id)
             if stored is None:
                 return jsonify({"success": False, "error": "Your profile has no resume. Upload one or choose no attachment."}), 400
             resume_data, resume_name = stored[0], stored[1]

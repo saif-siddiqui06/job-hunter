@@ -78,7 +78,8 @@ def find_emails(text):
 def ocr_available():
     try:
         import pytesseract
-    except ImportError:
+    except Exception as exc:
+        logger.warning("pytesseract unavailable: %s", exc)
         return False
     configured = os.environ.get("TESSERACT_CMD")
     windows_default = r"C:\Program Files\Tesseract-OCR\tesseract.exe"
@@ -509,6 +510,17 @@ def _extract(source_type, text, image, self_emails):
         return _rule_extract(text, find_emails(text)), "basic", exc
 
 
+def _extraction_ai_warning(error, fallback_label):
+    code = getattr(error, "code", "unavailable")
+    if code == "api_key_invalid":
+        return f"Your Gemini API key was rejected or expired, so {fallback_label} was used. Update GEMINI_API_KEY on the server."
+    if code == "quota_exceeded":
+        return f"Gemini quota or rate limit was reached, so {fallback_label} was used. Try again shortly or add a backup key."
+    if code == "not_configured":
+        return f"AI analysis is not configured on the server, so {fallback_label} was used. Please review every field."
+    return f"AI analysis is temporarily unavailable, so {fallback_label} was used. Please review every field."
+
+
 def analyze_text(text, self_emails=()):
     text = (text or "").replace("\r\n", "\n").strip()
     if len(text.replace(" ", "")) < MIN_TEXT_CHARS:
@@ -519,7 +531,7 @@ def analyze_text(text, self_emails=()):
     extracted, analysis, error = _extract("clipboard", text, None, self_emails)
     context = build_context("clipboard", extracted, text, text, self_emails, analysis)
     if error:
-        context.warnings.insert(0, "AI analysis is temporarily unavailable, so only basic extraction was used. Please review every field.")
+        context.warnings.insert(0, _extraction_ai_warning(error, "only basic extraction"))
     return context
 
 
@@ -542,5 +554,5 @@ def analyze_screenshot(image, self_emails=()):
     preview = ocr_text or extracted["transcript"]
     context = build_context("screenshot", extracted, evidence, ocr_text or "", self_emails, analysis, preview)
     if error:
-        context.warnings.insert(0, "AI analysis is temporarily unavailable, so only basic text recognition was used. Please review every field.")
+        context.warnings.insert(0, _extraction_ai_warning(error, "only basic text recognition"))
     return context

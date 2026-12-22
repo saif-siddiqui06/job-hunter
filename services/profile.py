@@ -21,8 +21,14 @@ TEXT_LIMITS = {
     "linkedinUrl": 300,
     "portfolioUrl": 300,
     "headline": 200,
+    "location": 120,
+    "noticePeriod": 80,
+    "currentCtc": 80,
+    "expectedCtc": 80,
+    "availability": 160,
 }
 EXPERIENCE_LIMIT = 8000
+MAX_RESUMES = 6
 MAX_SKILLS = 50
 MAX_SKILL_LENGTH = 60
 PHONE_PATTERN = re.compile(r"^[0-9+()\-.\s]{6,40}$")
@@ -46,6 +52,36 @@ def load_profile():
     return profile if isinstance(profile, dict) else {}
 
 
+def _public_resume_item(item):
+    return {
+        "id": item["id"],
+        "label": item.get("label") or item["filename"],
+        "filename": item["filename"],
+        "size": item["size"],
+        "uploadedAt": item["uploadedAt"],
+        "isDefault": bool(item.get("isDefault")),
+    }
+
+
+def _resume_list(profile):
+    resumes = profile.get("resumes")
+    if isinstance(resumes, list) and resumes:
+        return resumes
+    legacy = profile.get("resume")
+    if isinstance(legacy, dict) and legacy.get("storedName"):
+        return [{
+            "id": legacy.get("id") or "default",
+            "label": legacy.get("label") or os.path.splitext(legacy["filename"])[0].replace("_", " ").strip() or "Primary Resume",
+            "filename": legacy["filename"],
+            "storedName": legacy["storedName"],
+            "mime": legacy.get("mime", "application/octet-stream"),
+            "size": legacy["size"],
+            "uploadedAt": legacy["uploadedAt"],
+            "isDefault": True,
+        }]
+    return []
+
+
 def public_profile(profile=None):
     profile = load_profile() if profile is None else profile
     result = {field: profile.get(field, "") for field in TEXT_LIMITS}
@@ -53,6 +89,7 @@ def public_profile(profile=None):
     result["experience"] = profile.get("experience", "")
     resume = profile.get("resume")
     result["resume"] = {key: resume[key] for key in ("filename", "size", "uploadedAt")} if resume else None
+    result["resumes"] = [_public_resume_item(item) for item in _resume_list(profile)]
     return result
 
 
@@ -141,23 +178,118 @@ def _extract_pdf_text(data):
     return re.sub(r"\n{3,}", "\n\n", text).strip()[:EXPERIENCE_LIMIT]
 
 
-def save_resume(data, filename, mime):
-    """Stores the resume, replacing any previous file. Fills `experience` from a PDF if it was empty."""
+def _sync_default_resume(profile):
+    resumes = profile.get("resumes") or []
+    if not resumes:
+        profile.pop("resume", None)
+        return
+    default = next((r for r in resumes if r.get("isDefault")), resumes[0])
+    for r in resumes:
+        r["isDefault"] = (r["id"] == default["id"])
+    profile["resume"] = {
+        "filename": default["filename"],
+        "storedName": default["storedName"],
+        "mime": default["mime"],
+        "size": default["size"],
+        "uploadedAt": default["uploadedAt"],
+    }
+
+
+def save_named_resume(data, filename, mime, label=""):
+    """Adds a role-specific resume (up to MAX_RESUMES) and optionally sets it as default if first."""
     os.makedirs(_resume_dir(), exist_ok=True)
     stored_name = f"{secrets.token_hex(8)}-{filename}"
     with open(os.path.join(_resume_dir(), stored_name), "wb") as file:
         file.write(data)
 
+    clean_label = " ".join((label or "").split())[:60] or os.path.splitext(filename)[0].replace("_", " ").strip()[:60] or "Resume"
     with locked():
         profile = load_profile()
-        previous = (profile.get("resume") or {}).get("storedName")
-        profile["resume"] = {
+        resumes = _resume_list(profile)
+        if len(resumes) >= MAX_RESUMES:
+            _remove_stored_resume(stored_name)
+            raise ProfileError(f"You can keep up to {MAX_RESUMES} resumes. Delete an old one first.")
+        item = {
+            "id": secrets.token_hex(6),
+            "label": clean_label,
             "filename": filename,
             "storedName": stored_name,
             "mime": mime,
             "size": len(data),
             "uploadedAt": utc_now(),
+            "isDefault": not resumes,
         }
+        resumes.append(item)
+        profile["resumes"] = resumes
+        _sync_default_resume(profile)
+        if not profile.get("experience") and mime == "application/pdf":
+            profile["experience"] = _extract_pdf_text(data)
+        write_json(_profile_path(), profile)
+    return public_profile(profile), _public_resume_item(item)
+
+
+def set_default_resume(resume_id):
+    with locked():
+        profile = load_profile()
+        resumes = _resume_list(profile)
+        if not any(r["id"] == resume_id for r in resumes):
+            raise ProfileError("That resume no longer exists.")
+        for r in resumes:
+            r["isDefault"] = (r["id"] == resume_id)
+        profile["resumes"] = resumes
+        _sync_default_resume(profile)
+        write_json(_profile_path(), profile)
+    return public_profile(profile)
+
+
+def delete_named_resume(resume_id):
+    removed = None
+    with locked():
+        profile = load_profile()
+        resumes = _resume_list(profile)
+        kept = []
+        for r in resumes:
+            if r["id"] == resume_id:
+                removed = r
+            else:
+                kept.append(r)
+        if removed is None:
+            raise ProfileError("That resume no longer exists.")
+        profile["resumes"] = kept
+        _sync_default_resume(profile)
+        write_json(_profile_path(), profile)
+    if removed:
+        _remove_stored_resume(removed.get("storedName"))
+    return public_profile(profile)
+
+
+def save_resume(data, filename, mime):
+    """Stores the primary resume, replacing any previous default file. Fills `experience` from a PDF if empty."""
+    os.makedirs(_resume_dir(), exist_ok=True)
+    stored_name = f"{secrets.token_hex(8)}-{filename}"
+    with open(os.path.join(_resume_dir(), stored_name), "wb") as file:
+        file.write(data)
+
+    previous = None
+    with locked():
+        profile = load_profile()
+        previous = (profile.get("resume") or {}).get("storedName")
+        resumes = [r for r in _resume_list(profile) if r.get("storedName") != previous]
+        item = {
+            "id": secrets.token_hex(6),
+            "label": os.path.splitext(filename)[0].replace("_", " ").strip()[:60] or "Primary Resume",
+            "filename": filename,
+            "storedName": stored_name,
+            "mime": mime,
+            "size": len(data),
+            "uploadedAt": utc_now(),
+            "isDefault": True,
+        }
+        for r in resumes:
+            r["isDefault"] = False
+        resumes.insert(0, item)
+        profile["resumes"] = resumes[:MAX_RESUMES]
+        _sync_default_resume(profile)
         if not profile.get("experience") and mime == "application/pdf":
             profile["experience"] = _extract_pdf_text(data)
         write_json(_profile_path(), profile)
@@ -168,12 +300,20 @@ def save_resume(data, filename, mime):
 
 
 def delete_resume():
+    removed = []
     with locked():
         profile = load_profile()
-        resume = profile.pop("resume", None)
+        if profile.get("resume"):
+            removed.append(profile["resume"].get("storedName"))
+        for r in profile.get("resumes") or []:
+            if r.get("isDefault") and r.get("storedName") not in removed:
+                removed.append(r.get("storedName"))
+        resumes = [r for r in (profile.get("resumes") or []) if not r.get("isDefault")]
+        profile["resumes"] = resumes
+        _sync_default_resume(profile)
         write_json(_profile_path(), profile)
-    if resume:
-        _remove_stored_resume(resume.get("storedName"))
+    for stored_name in removed:
+        _remove_stored_resume(stored_name)
     return public_profile(profile)
 
 
@@ -190,13 +330,19 @@ def _resume_file_path(stored_name):
     return os.path.join(_resume_dir(), stored_name)
 
 
-def load_resume_attachment():
-    """Returns (data, filename, mime) for the stored resume, or None if there isn't one."""
-    resume = load_profile().get("resume")
-    if not resume:
+def load_resume_attachment(resume_id=None):
+    """Returns (data, filename, mime) for the selected or default resume, or None if missing."""
+    profile = load_profile()
+    resumes = _resume_list(profile)
+    target = None
+    if resume_id:
+        target = next((r for r in resumes if r["id"] == resume_id), None)
+    if target is None:
+        target = next((r for r in resumes if r.get("isDefault")), None) or profile.get("resume")
+    if not target:
         return None
-    path = _resume_file_path(resume.get("storedName"))
+    path = _resume_file_path(target.get("storedName"))
     if not path or not os.path.exists(path):
         return None
     with open(path, "rb") as file:
-        return file.read(), resume["filename"], resume.get("mime", "application/octet-stream")
+        return file.read(), target["filename"], target.get("mime", "application/octet-stream")

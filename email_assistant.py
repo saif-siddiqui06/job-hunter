@@ -14,8 +14,18 @@ from datetime import datetime, timedelta, timezone
 
 from flask import Blueprint, jsonify, request
 
-from services import gmail, history, profile as profiles
-from services.drafting import DraftInputError, MAX_BODY_CHARS, generate_draft, parse_draft_input
+from services import ai, gmail, history, profile as profiles, templates as tpl_store
+from services.drafting import (
+    DraftInputError,
+    MAX_BODY_CHARS,
+    analyze_job_fit,
+    generate_batch_draft,
+    generate_draft,
+    generate_reply_draft,
+    parse_draft_input,
+    polish_draft,
+    suggest_subjects,
+)
 from services.extraction import ExtractionError, analyze_screenshot, analyze_text, is_valid_email
 from services.ratelimit import RateLimiter
 from services.storage import locked
@@ -111,6 +121,71 @@ def remove_resume():
     return jsonify({"success": True, "profile": profiles.delete_resume()})
 
 
+# ---- Multiple resumes --------------------------------------------------------
+
+@bp.get("/api/profile/resumes")
+def list_resumes():
+    return jsonify({"success": True, "resumes": profiles.public_profile().get("resumes", [])})
+
+
+@bp.post("/api/profile/resumes")
+def add_named_resume():
+    data, filename, mime = validate_resume(request.files.get("resume"))
+    label = request.form.get("label", "")
+    profile_data, item = profiles.save_named_resume(data, filename, mime, label=label)
+    return jsonify({"success": True, "profile": profile_data, "resume": item})
+
+
+@bp.post("/api/profile/resumes/<resume_id>/default")
+def make_default_resume(resume_id):
+    return jsonify({"success": True, "profile": profiles.set_default_resume(resume_id)})
+
+
+@bp.delete("/api/profile/resumes/<resume_id>")
+def remove_named_resume(resume_id):
+    return jsonify({"success": True, "profile": profiles.delete_named_resume(resume_id)})
+
+
+# ---- Templates ---------------------------------------------------------------
+
+@bp.get("/api/templates")
+def get_templates():
+    return jsonify({"success": True, "templates": tpl_store.list_templates()})
+
+
+@bp.post("/api/templates")
+def create_template():
+    payload = _json_body() or {}
+    try:
+        item = tpl_store.add_template(
+            payload.get("title", ""),
+            payload.get("subject", ""),
+            payload.get("body", ""),
+            payload.get("category", "outreach"),
+        )
+    except ValueError as exc:
+        return error(str(exc), 400)
+    return jsonify({"success": True, "template": item, "templates": tpl_store.list_templates()})
+
+
+@bp.delete("/api/templates/<template_id>")
+def remove_template(template_id):
+    return jsonify({"success": True, "templates": tpl_store.delete_template(template_id)})
+
+
+# ---- AI status ---------------------------------------------------------------
+
+@bp.get("/api/ai/status")
+def ai_status():
+    probe = request.args.get("probe") in ("1", "true", "yes")
+    force = request.args.get("force") in ("1", "true", "yes")
+    if probe:
+        limited = _limited(ai_limiter)
+        if limited:
+            return limited
+    return jsonify({"success": True, **ai.get_status(probe=probe, force_probe=force)})
+
+
 # ---- Gmail connection --------------------------------------------------------
 
 @bp.post("/api/gmail/app-password")
@@ -182,6 +257,9 @@ def draft():
     result = generate_draft(data, profile, attach_available)
 
     fields = _record_fields(data.recipientEmail, result.subject, result.body, data.companyName, data.jobTitle, data.sourceType, result.attachResume)
+    fields["generation_mode"] = result.mode
+    fields["ai_provider"] = result.provider
+    fields["ai_error_code"] = result.aiErrorCode
     history_id = payload.get("historyId")
     existing = history.get_activity(history_id) if isinstance(history_id, str) else None
     if existing and existing.get("status") not in ("sent", "sending"):
@@ -189,6 +267,66 @@ def draft():
     else:
         record = history.add_activity(status="draft", **fields)
     return jsonify({"success": True, "draft": result.to_dict(), "historyId": record["id"]})
+
+
+@bp.post("/api/email-assistant/fit")
+def job_fit():
+    limited = _limited(ai_limiter)
+    if limited:
+        return limited
+    payload = _json_body() or {}
+    result = analyze_job_fit(payload.get("text", ""), payload.get("jobTitle", ""), profiles.load_profile())
+    return jsonify({"success": True, "fit": result})
+
+
+@bp.post("/api/email-assistant/polish")
+def polish():
+    limited = _limited(ai_limiter)
+    if limited:
+        return limited
+    payload = _json_body() or {}
+    result = polish_draft(payload.get("subject", ""), payload.get("body", ""), payload.get("action", ""), profiles.load_profile())
+    return jsonify({"success": True, "draft": result.to_dict()})
+
+
+@bp.post("/api/email-assistant/subjects")
+def subject_ideas():
+    limited = _limited(ai_limiter)
+    if limited:
+        return limited
+    payload = _json_body() or {}
+    result = suggest_subjects(
+        payload.get("subject", ""),
+        payload.get("body", ""),
+        payload.get("jobTitle", ""),
+        payload.get("companyName", ""),
+        profiles.load_profile(),
+    )
+    return jsonify({"success": True, **result})
+
+
+@bp.post("/api/email-assistant/reply")
+def smart_reply():
+    limited = _limited(ai_limiter)
+    if limited:
+        return limited
+    payload = _json_body() or {}
+    result = generate_reply_draft(payload.get("message", ""), profiles.load_profile(), payload.get("style", "professional"))
+    return jsonify({"success": True, "draft": result.to_dict()})
+
+
+@bp.post("/api/batch/generate")
+def batch_generate():
+    limited = _limited(ai_limiter)
+    if limited:
+        return limited
+    payload = _json_body()
+    if payload is None:
+        return error("Send the outreach details as JSON.")
+    profile = profiles.load_profile()
+    attach_available = payload.get("attachResume") is not False and profiles.load_resume_attachment() is not None
+    result = generate_batch_draft(payload, profile, attach_available)
+    return jsonify({"success": True, "draft": result.to_dict()})
 
 
 # ---- Send ------------------------------------------------------------------
@@ -285,7 +423,8 @@ def send():
 
     attachment = None
     if data["attach_resume"]:
-        attachment = profiles.load_resume_attachment()
+        resume_id = payload.get("resumeId") if isinstance(payload.get("resumeId"), str) else None
+        attachment = profiles.load_resume_attachment(resume_id=resume_id)
         if attachment is None:
             return error("Your resume isn't on file. Upload it or untick the attachment.", 409, "resume_missing")
 
@@ -315,5 +454,16 @@ def send():
         return error(message, 500, "send_failed", historyId=record["id"])
 
     sent_at = history.utc_now()
-    history.update_activity(record["id"], status="sent", sent_at=sent_at, error=None, _gmail_message_id=message_id)
-    return jsonify({"success": True, "historyId": record["id"], "sentAt": sent_at})
+    updates = {
+        "status": "sent",
+        "sent_at": sent_at,
+        "error": None,
+        "scheduled_for": None,
+        "_gmail_message_id": message_id,
+        "stage": record.get("stage") or "applied",
+    }
+    raw_fu_days = payload.get("followUpDays")
+    if isinstance(raw_fu_days, (int, float)) and 1 <= int(raw_fu_days) <= 90:
+        updates["follow_up_at"] = (datetime.now(timezone.utc) + timedelta(days=int(raw_fu_days))).strftime("%Y-%m-%d")
+    history.update_activity(record["id"], **updates)
+    return jsonify({"success": True, "historyId": record["id"], "sentAt": sent_at, "followUpAt": updates.get("follow_up_at")})
